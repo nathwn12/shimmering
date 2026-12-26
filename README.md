@@ -99,7 +99,7 @@ The repository is not a runtime location. Copy source outward:
 | Muse | `%LOCALAPPDATA%\Programs\muse\muse.exe` and `%USERPROFILE%\.local\bin\muse2.exe` |
 | Hand | `%USERPROFILE%\.config\opencode\_shared\hand-shim.cjs` |
 | Donsetch | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` |
-| REA | Bun global `rea-shim`, installed from a local tarball |
+| REA | Bun global `rea-shim`, installed from a tarball kept under `S:/artifacts/retained/rea-shim/` |
 
 ```powershell
 npm run sync:mcp     # copy both OpenCode shims and their helper into _shared
@@ -109,7 +109,7 @@ opencode mcp list    # confirm both servers connect
 
 Muse: `go -C packages/muse-shim build -o "$env:TEMP\muse.exe" .`, test it, then copy it to both destinations.
 
-REA: `npm pack` inside the package, then install the tarball with Bun globally. Never link the working tree.
+REA: `npm pack --pack-destination S:/artifacts/retained/rea-shim/rea-shim-<date>` inside the package, then install the tarball with Bun globally. Never pack into `%TEMP%` and never link the working tree: the global install pins the tarball path, so deleting it breaks `bun update -g`.
 
 ## Verification
 
