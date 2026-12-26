@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -327,6 +328,9 @@ func TestChildEnvWithReleaseInfo(t *testing.T) {
 }
 
 func TestTerminalFallbackSpacePath(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("official muse.cmd chain is Windows-only")
+	}
 	t.Setenv("MUSE_FAST_IN_SHIM", "0")
 	dir := filepath.Join(t.TempDir(), "space dir")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -509,6 +513,9 @@ func ptr(s string) *string { return &s }
 // version, the three forced env vars are in the child env, stdout is left
 // entirely to the child, and a pass-through arg still works.
 func TestRunPinnedMode(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("official muse.cmd chain is Windows-only")
+	}
 	la := t.TempDir()
 	install := filepath.Join(la, "Programs", "muse")
 	if err := os.MkdirAll(install, 0o755); err != nil {
@@ -576,6 +583,9 @@ func TestRunPinnedMode(t *testing.T) {
 // TestRunBareLeavesEnvAlone pins contract item 1: without @pin nothing is
 // written to stderr and the forced env vars stay whatever the user had.
 func TestRunBareLeavesEnvAlone(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("official muse.cmd chain is Windows-only")
+	}
 	la := t.TempDir()
 	install := filepath.Join(la, "Programs", "muse")
 	if err := os.MkdirAll(install, 0o755); err != nil {
@@ -924,6 +934,9 @@ func TestFastPlanPinMismatch(t *testing.T) {
 }
 
 func TestRunInShimUsesPowerShellFallbackNotMuseCmd(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("official muse.cmd chain is Windows-only")
+	}
 	la := t.TempDir()
 	install := filepath.Join(la, "Programs", "muse")
 	if err := os.MkdirAll(install, 0o755); err != nil {
