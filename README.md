@@ -1,32 +1,136 @@
-# Shimmering
+<div align="center">
+  <h1>Shimmering</h1>
+  <p><strong>One private home for every personal shim. Each launcher isolates a moving upstream behind a stable command.</strong></p>
+  <p>
+    <a href="#quick-start">Quick Start</a> •
+    <a href="#packages">Packages</a> •
+    <a href="#pin-mode">Pin Mode</a> •
+    <a href="#deploy">Deploy</a> •
+    <a href="#add-a-shim">Add a Shim</a>
+  </p>
+</div>
 
-Private source of truth for four launchers. Edit here, then deploy copies. No installed command should require this checkout, a Git worktree, or a link into `packages/`.
+Private. Not published to npm. One directory per shim so a change to one never touches another.
 
-| Package | Runtime location | Update policy |
+## Why it exists
+
+Upstream launchers drift. Each client config pins its own copy of a package name, an update lands, and now every config disagrees. Shimmering holds the source for four launchers, so a single reviewed edit changes the version every install follows.
+
+- **One package, one blast radius:** a shim owns its own directory. Tests run per package.
+- **Project home is not install home:** this repo is the source of truth, not a runtime target. Nothing here is symlinked into a live install.
+- **Bare means latest:** no manual bump is needed for upstream moves.
+
+## Quick Start
+
+```powershell
+git clone https://github.com/nathwn12/shimmering.git
+cd shimmering
+npm test
+```
+
+No workspace install is required. Tests are offline, except Muse, which compiles with Go.
+
+## Packages
+
+| Package | Command | Upstream it fronts |
 | --- | --- | --- |
-| [Muse](packages/muse-shim) | `%LOCALAPPDATA%\Programs\muse\muse.exe` and `%USERPROFILE%\.local\bin\muse2.exe` | Build one Go binary for both names. Leave the official `muse.cmd` intact. |
-| [Hand](packages/hand-shim) | `%USERPROFILE%\.config\opencode\_shared\hand-shim.cjs` | Resolve `hand-mcp@latest` at launch. |
-| [Donsetch](packages/donsetch-shim) | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` | Resolve `donsetch@latest` at launch. |
-| [REA](packages/rea-shim) | Bun global `rea-shim` | Independently installed. Importing source does not upgrade the global command. |
+| [muse-shim](packages/muse-shim) | `muse`, `muse2` | Official Muse launcher chain |
+| [hand-shim](packages/hand-shim) | `hand-shim.cjs` | `hand-mcp` |
+| [donsetch-shim](packages/donsetch-shim) | `donsetch-shim.cjs` | `donsetch` |
+| [rea-shim](packages/rea-shim) | `rea-shim` | `rea-agents` (morluto/rea) |
 
-## Verify and deploy on Windows
+### Muse
 
-- `npm test` runs package checks and Go tests. No workspace install is required.
-- `npm run check:mcp` compares both OpenCode shims and their shared helper against installed bytes.
-- `npm run sync:mcp` copies those three files into `_shared` and verifies them. The two entry points run from that flat installation, not from their source directories. `opencode mcp list` checks connectivity.
-- Muse: `go -C packages/muse-shim build -o "$env:TEMP\muse.exe" .` in PowerShell. After testing, copy that executable to the two destinations above.
-- REA: keep the Bun global install independent. Use a packed local tarball rather than linking the working tree. Do not publish the private workspace.
+A native Go shim that removes the `cmd.exe` + Node + PowerShell layers from startup without changing observable behaviour.
 
-The shared MCP updater lives in `internal/`. It requires npm registry access and stores versioned installs under `%LOCALAPPDATA%\Programs\agent-mcp-latest`. No downloaded binaries belong in Git.
+```
+muse --version
+muse exec --provider echo hi
+```
 
-## Adding a shim
+- Installed as the same binary under two names; the official `muse.cmd` chain is untouched and stays reachable by explicit path.
+- Falls back to the original chain whenever equivalence is not provable.
+- Measured here: `--version` ~52 ms against ~546 ms for the original chain.
 
-Use `packages/<name>-shim/` for its source, tests and package-specific docs. Add a row above and include its checks in `npm test`. Keep machine configuration, credentials and build outputs out of this repo.
+### Hand and Donsetch
 
-## Import provenance
+Both are MCP stdio servers launched from OpenCode. They resolve their package version through a shared helper in `internal/mcp-latest.cjs`.
 
-- Muse: `nathwn12/muse-shim` at `4f4e2a3`, including its equivalence fixtures.
+```
+node hand-shim.cjs mcp
+node donsetch-shim.cjs mcp --supervised
+```
+
+- Versioned installs land in `%LOCALAPPDATA%\Programs\agent-mcp-latest\<package>\<version>`.
+- stdout carries JSON-RPC frames only; every diagnostic goes to stderr.
+- Installed copies live flat in `~/.config/opencode/_shared`. Deployment is a copy, not a link.
+
+### REA
+
+One-line MCP launcher for [morluto/rea](https://github.com/morluto/rea). No upstream code, no install hook, no runtime dependency.
+
+```
+npx -y rea-shim@0.6.0
+```
+
+- Resolves `rea-agents@latest` with npx at launch, so every run uses the newest published upstream.
+- `--doctor` prints the exact child command and exits 0, downloading nothing.
+- Spawns through `ComSpec` on Windows so a GUI client that cannot resolve `npx.cmd` still starts.
+
+## Pin Mode
+
+Bare means latest. A trailing `@pin` in the arguments turns the update check off.
+
+| Invocation | Behaviour |
+| --- | --- |
+| `hand mcp` | Resolve npm latest, install if missing, run it. |
+| `hand mcp @pin` | Use the highest version already installed. No network. |
+| `rea-shim @pin` | Use the newest `rea-agents` already cached locally. No download. |
+| `muse --version @pin` | Strip the token, run the installed binary with auto-update disabled. |
+
+`@pin` is stripped before the child process. Nothing upstream ever sees it, and cold start still works: pin mode with an empty store installs once, then says so on stderr.
+
+## Deploy
+
+The repository is not a runtime location. Copy source outward:
+
+| Package | Destination |
+| --- | --- |
+| Muse | `%LOCALAPPDATA%\Programs\muse\muse.exe` and `%USERPROFILE%\.local\bin\muse2.exe` |
+| Hand | `%USERPROFILE%\.config\opencode\_shared\hand-shim.cjs` |
+| Donsetch | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` |
+| REA | Bun global `rea-shim`, installed from a local tarball |
+
+```powershell
+npm run sync:mcp     # copy both OpenCode shims and their helper into _shared
+npm run check:mcp    # compare installed bytes against source, no writes
+opencode mcp list    # confirm both servers connect
+```
+
+Muse: `go -C packages/muse-shim build -o "$env:TEMP\muse.exe" .`, test it, then copy it to both destinations.
+
+REA: `npm pack` inside the package, then install the tarball with Bun globally. Never link the working tree.
+
+## Verification
+
+| Check | Command | Proves |
+| --- | --- | --- |
+| Suite | `npm test` | Package contracts plus Go tests |
+| Installed bytes | `npm run check:mcp` | Deployed shims match source |
+| Live MCP | `opencode mcp list` | Both servers answer |
+
+## Add a Shim
+
+1. Create `packages/<name>-shim/` with its entry point, tests and a short README.
+2. Add a row to the Packages table and to Deploy.
+3. Include its checks in the root `npm test`.
+
+Keep machine configuration, credentials and build output out of git. `node_modules/`, `*.exe`, `*.test` and `.env*` are ignored.
+
+## Provenance
+
+These are source snapshots, imported once and now maintained here.
+
+- Muse: `nathwn12/muse-shim` at `4f4e2a3`, equivalence fixtures included.
 - REA: `nathwn12/oc-collections` at `bb178e1`, `packages/rea-shim` only.
-- Hand and Donsetch: the installed OpenCode `_shared` scripts and common updater.
-
-These are source snapshots. The original repositories are not synchronized automatically.
+- Hand and Donsetch: the OpenCode `_shared` scripts and their shared helper.

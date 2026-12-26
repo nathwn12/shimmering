@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/icon.svg" width="120" alt="rea-shim icon" /></p>
 <h1 align="center">rea-shim</h1>
-<p align="center"><strong>Unofficial one-line MCP launcher for REA. No upstream code or install hook: pinned agent resolved by npx at run time.</strong></p>
+<p align="center"><strong>Unofficial one-line MCP launcher for REA. No upstream code or install hook: latest agent resolved by npx at run time.</strong></p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/rea-shim"><img src="https://img.shields.io/npm/v/rea-shim" alt="npm version" /></a>
@@ -64,9 +64,31 @@ npx -y rea-shim@latest
 
 One command starts the server: `npx -y rea-shim@latest`.
 
-With no argument the launcher resolves `rea-agents@7.1.0` with npx and serves it as a stdio JSON-RPC server. `--mcp` is accepted as an alias for the same entry. `--doctor` prints a read-only diagnostic; `--version` and `--help` print the version and usage.
+With no argument the launcher resolves `rea-agents@latest` with npx and serves it as a stdio JSON-RPC server. `--mcp` is accepted as an alias for the same entry, and `@pin` switches to a network-free pinned mode (see below). `--doctor` prints a read-only diagnostic; `--version` and `--help` print the version and usage.
 
-The shim has no config file and no settings key. The pin and the child command are constants in `bin/rea-shim.js`. See the [guide](https://github.com/nathwn12/shimmering/blob/main/packages/rea-shim/docs/GUIDE.md) for more.
+### Pinned mode: no update check, no network
+
+Add the literal token `@pin` anywhere in the argument list:
+
+```sh
+npx -y rea-shim@latest @pin
+```
+
+Without `@pin` the launcher resolves `rea-agents@latest` with npx every launch. With `@pin` it makes no network request: it finds the highest `rea-agents` already installed in the local npx cache, runs `node <that install> mcp` directly, and writes one stderr line naming the version:
+
+```text
+rea-shim: pinned: rea-agents@<version> (update check skipped)
+```
+
+The cache search order is `REA_SHIM_NPX_CACHE` (delimiter-separated roots, a test seam), then `%LOCALAPPDATA%\npm-cache/_npx`, then the root reported by `npm config get cache`. If nothing is installed, the launcher falls back to the normal npx path once with `npm_config_offline=true` so it fails fast instead of downloading:
+
+```text
+rea-shim: pinned: no cached rea-agents; retrying once with npm_config_offline=true (no download)
+```
+
+`@pin` is stripped and never reaches the child. `--help`, `--version` and `--doctor` ignore it; `--doctor` reports the npx child and adds one read-only line describing pinned mode.
+
+The shim has no config file and no settings key. The upstream spec and the child command are constants in `bin/rea-shim.js`. See the [guide](https://github.com/nathwn12/shimmering/blob/main/packages/rea-shim/docs/GUIDE.md) for more.
 
 ## Requirements
 

@@ -1,0 +1,121 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const PACKAGE_DIR = path.join(__dirname, '..');
+const REPO_DIR = path.join(PACKAGE_DIR, '..', '..');
+const SRC_ENTRY = path.join(PACKAGE_DIR, 'donsetch-shim.cjs');
+const BASENAME = 'donsetch-shim.cjs';
+const FIXTURES = path.join(__dirname, 'fixtures');
+const OFFLINE = path.join(FIXTURES, 'offline.js');
+const NAME = 'donsetch';
+const TIMEOUT_MS = 30000;
+const RESOLVED = (version) => new RegExp('pinned: ' + NAME + '@' + version.replace(/\./g, '\\.') + ' ');
+
+function temporary(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+// Reproduces the deployed _shared layout: the shared launcher and the entry next to it.
+function deploy(t) {
+  const dir = temporary(t, 'shim-flat-');
+  fs.copyFileSync(path.join(REPO_DIR, 'internal', 'mcp-latest.cjs'), path.join(dir, 'mcp-latest.cjs'));
+  const entry = path.join(dir, BASENAME);
+  fs.copyFileSync(SRC_ENTRY, entry);
+  return { dir, entry };
+}
+
+function materialise(root, version) {
+  const pkg = path.join(root, NAME, version, 'node_modules', NAME);
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: NAME, version, bin: { [NAME]: 'bin.js' } }));
+  fs.copyFileSync(path.join(FIXTURES, 'bin.js'), path.join(pkg, 'bin.js'));
+}
+
+function store(t, versions) {
+  const root = temporary(t, 'shim-store-');
+  for (const version of versions) materialise(root, version);
+  return root;
+}
+
+function run(t, entry, args, { root, cwd = path.dirname(entry), fetchMode = 'throw' }) {
+  const log = path.join(temporary(t, 'shim-log-'), 'installs.log');
+  const result = spawnSync(process.execPath, [entry, ...args], {
+    cwd,
+    encoding: 'utf8',
+    timeout: TIMEOUT_MS,
+    env: {
+      ...process.env,
+      AGENT_MCP_LATEST_DIR: root,
+      SHIM_TEST_NAME: NAME,
+      SHIM_TEST_LATEST_VERSION: '9.9.9',
+      SHIM_TEST_INSTALL_LOG: log,
+      SHIM_TEST_FETCH: fetchMode,
+      NODE_OPTIONS: ['--require ' + OFFLINE, process.env.NODE_OPTIONS || ''].join(' ').trim(),
+    },
+  });
+  result.installs = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+  return result;
+}
+
+test('pinned uses the highest installed version, strips every @pin and never reaches the network', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['1.2.3', '1.10.0', '2.0.0-rc.1']);
+  const result = run(t, entry, ['--flag', 'hello', '@pin'], { root });
+  assert.equal(result.signal, null);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['--flag', 'hello']) + '\n', 'stdout carries only the child output, with no @pin');
+  assert.match(result.stderr, RESOLVED('2.0.0-rc.1'));
+  assert.match(result.stderr, /\(update check skipped\)/);
+  assert.deepEqual(result.installs, [], 'a warm pin must not run npm');
+});
+
+test('pinned cold start installs once, reports it, and still runs the child', (t) => {
+  const { entry } = deploy(t);
+  const root = temporary(t, 'shim-cold-');
+  const result = run(t, entry, ['@pin', 'x'], { root, fetchMode: 'meta' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['x']) + '\n');
+  assert.deepEqual(result.installs, [NAME + '@9.9.9'], 'exactly one install');
+  assert.match(result.stderr, RESOLVED('9.9.9'));
+  assert.match(result.stderr, /\(installed on first use; update check skipped\)/);
+  assert.ok(fs.existsSync(path.join(root, NAME, '9.9.9', 'node_modules', NAME, 'bin.js')));
+});
+
+test('bare mode still resolves latest and installs it', (t) => {
+  const { entry } = deploy(t);
+  const root = temporary(t, 'shim-bare-');
+  const result = run(t, entry, ['--flag', 'hello'], { root, fetchMode: 'meta' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['--flag', 'hello']) + '\n');
+  assert.deepEqual(result.installs, [NAME + '@9.9.9']);
+  assert.doesNotMatch(result.stderr, /pinned:/);
+});
+
+test('a token that merely contains @pin is not pinned mode', (t) => {
+  const { entry } = deploy(t);
+  const root = temporary(t, 'shim-tag-');
+  const result = run(t, entry, ['--tag=@pin', 'hello'], { root, fetchMode: 'meta' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['--tag=@pin', 'hello']) + '\n', 'the token is forwarded untouched');
+  assert.deepEqual(result.installs, [NAME + '@9.9.9'], 'bare mode fetched and installed');
+  assert.doesNotMatch(result.stderr, /pinned:/);
+});
+
+test('the flat _shared copy runs from a directory holding only the two files', (t) => {
+  const { dir, entry } = deploy(t);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [BASENAME, 'mcp-latest.cjs'].sort());
+  const root = store(t, ['1.2.3']);
+  const result = run(t, path.join(dir, BASENAME), ['a', '@pin', '@pin', 'b'], { root, cwd: dir });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['a', 'b']) + '\n', 'every @pin token is stripped');
+  assert.match(result.stderr, RESOLVED('1.2.3'));
+  assert.match(result.stderr, /\(update check skipped\)/);
+});

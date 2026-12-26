@@ -2,6 +2,6 @@
   "name": "donsetch-shim",
   "private": true,
   "scripts": {
-    "test": "node --check donsetch-shim.cjs"
+    "test": "node --check donsetch-shim.cjs && node --test \"test/**/*.test.js\""
   }
 }

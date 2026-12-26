@@ -116,6 +116,124 @@ func readTrimmed(path string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
+// --- pinned mode: a literal `@pin` token ---
+// `@pin` switches the shim from "resolve latest / auto-update" to pinned:
+// no network, use the version already installed locally, and make the
+// official chain unable to auto-update. The token is stripped and never
+// reaches the child; every other token passes through byte-for-byte.
+
+// stripPin removes every exact literal `@pin` token (case-sensitive; not
+// `--pin`, `--tag=@pin` or `x@pin`), preserving order and all other tokens.
+func stripPin(args []string) (out []string, pinned bool) {
+	out = make([]string, 0, len(args))
+	for _, a := range args {
+		if a == "@pin" {
+			pinned = true
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, pinned
+}
+
+// pinnedEnv is the complete env delta for pinned mode: exactly three vars,
+// nothing else. All three keys are also in bailEnvKeys, and that is
+// intentional, not a bug: setting them makes fastPlan bail at its env
+// guard, so pinned mode routes through the original launcher chain (which
+// honours them and skips its own update check, hence no network) instead
+// of the fast path. Those keys stay in bailEnvKeys and no fast-path guard
+// is weakened; pinned mode inherits the chain's argv transform.
+func pinnedEnv() [][2]string {
+	return [][2]string{
+		{"MUSE_NO_AUTO_UPDATE", "1"},
+		{"MUSE_SYNC_UPDATE", "0"},
+		{"MUSE_INTERNAL_UPDATE", "0"},
+	}
+}
+
+// pinEnvDelta keeps bare mode a strict no-op: empty delta, env untouched.
+func pinEnvDelta(pinned bool) [][2]string {
+	if !pinned {
+		return nil
+	}
+	return pinnedEnv()
+}
+
+// versionDigits extracts the runs of digits of a version string in order,
+// so versions compare numerically ("1.5.5-R11585.1" -> [1 5 5 11585 1])
+// rather than lexicographically.
+func versionDigits(s string) []int {
+	var out []int
+	cur := ""
+	flush := func() {
+		if cur != "" {
+			n, err := strconv.Atoi(cur)
+			if err != nil {
+				n = 0
+			}
+			out = append(out, n)
+		}
+		cur = ""
+	}
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			cur += string(r)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return out
+}
+
+// compareVersions compares two versions by their numeric parts; a longer
+// numeric tail wins when one is a prefix of the other.
+func compareVersions(a, b string) int {
+	da, db := versionDigits(a), versionDigits(b)
+	for i := 0; i < len(da) && i < len(db); i++ {
+		if da[i] != db[i] {
+			if da[i] < db[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	switch {
+	case len(da) < len(db):
+		return -1
+	case len(da) > len(db):
+		return 1
+	}
+	return 0
+}
+
+// installedVersion names the version pinned mode will run without asking
+// the network: the recorded .muse-version, else the highest
+// muse-bin-<ver>.exe present in dir, else "unknown". Read-only.
+func installedVersion(dir string) string {
+	if v, err := readTrimmed(filepath.Join(dir, ".muse-version")); err == nil && v != "" {
+		return v
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, "muse-bin-*.exe"))
+	if err != nil {
+		return "unknown"
+	}
+	best := ""
+	for _, m := range matches {
+		v := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), "muse-bin-"), ".exe")
+		if v == "" {
+			continue
+		}
+		if best == "" || compareVersions(v, best) > 0 {
+			best = v
+		}
+	}
+	if best == "" {
+		return "unknown"
+	}
+	return best
+}
+
 // --- argv transformation: port of .muse-default-access.ps1 ---
 // PowerShell comparisons are case-insensitive; EqualFold mirrors that.
 
@@ -747,14 +865,24 @@ func terminalFallback(dir string, args []string) int {
 func main() { os.Exit(run()) }
 
 func run() (code int) {
+	// @pin is resolved before anything else: it is stripped here and never
+	// reaches a child process (fast path, launcher chain, or PowerShell).
+	args, pinned := stripPin(os.Args[1:])
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Fprintf(os.Stderr, "muse-fast: WARNING: internal error (%v); using the original launcher\n", r)
-			code = fallbackPS(resolveInstallDir(), os.Args[1:])
+			code = fallbackPS(resolveInstallDir(), args)
 		}
 	}()
-	args := os.Args[1:]
 	dir := resolveInstallDir()
+	if pinned {
+		// Applied to our own env so BOTH branches below inherit it: the
+		// fast path (which bails on these keys) and the launcher chain.
+		for _, kv := range pinEnvDelta(true) {
+			_ = os.Setenv(kv[0], kv[1])
+		}
+		fmt.Fprintf(os.Stderr, "muse-fast: pinned: muse@%s (update check skipped)\n", installedVersion(dir))
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return terminalFallback(dir, args)
@@ -775,7 +903,9 @@ func run() (code int) {
 				fmt.Fprintln(os.Stderr, "muse-fast: binary failed to start, using original launcher")
 			}
 			// Child failed to start: fall through to the original chain.
-		} else {
+		} else if !pinned {
+			// Pinned mode already emitted its one line; the bail reason is
+			// always the forced env key, so no second diagnostic is useful.
 			if debug {
 				fmt.Fprintf(os.Stderr, "muse-fast: using original launcher (%s)\n", reason)
 			} else if isLoudReason(reason) {

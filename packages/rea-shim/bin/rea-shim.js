@@ -9,8 +9,9 @@ const PKG = require('../package.json');
 
 const NAME = 'rea-shim';
 const UPSTREAM = 'rea-agents';
-const PIN = '7.1.0';
-const SPEC = UPSTREAM + '@' + PIN;
+const SPEC = UPSTREAM + '@latest';
+const PIN_TOKEN = '@pin';
+const CACHE_ENV = 'REA_SHIM_NPX_CACHE';
 
 function log(message) {
   fs.writeSync(2, NAME + ': ' + message + '\n');
@@ -22,6 +23,8 @@ function usage(exitCode, stream) {
     '',
     '  (no args)   resolve ' + SPEC + ' with npx and serve upstream MCP over stdio',
     '  --mcp       accepted alias for the no-argument stdio entry',
+    '  ' + PIN_TOKEN + '        anywhere in the argument list: run the highest locally',
+    '              installed ' + UPSTREAM + ' instead, with no update check and no network',
     '  --doctor    print a read-only diagnostic report and exit 0',
     '  --version   print the shim version',
     '  --help, -h  print this usage',
@@ -39,6 +42,139 @@ function childDescriptor(env = process.env) {
   return { command: 'npx', args: ['-y', SPEC, 'mcp'] };
 }
 
+function stripPin(args) {
+  let pinned = false;
+  const kept = [];
+  for (const arg of args) {
+    if (arg === PIN_TOKEN) {
+      pinned = true;
+      continue;
+    }
+    kept.push(arg);
+  }
+  return { pinned, args: kept };
+}
+
+function parseVersion(text) {
+  if (typeof text !== 'string') return null;
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(text.trim());
+  if (!match) return null;
+  return {
+    numbers: [Number(match[1]), Number(match[2]), Number(match[3])],
+    prerelease: match[4] ? match[4].split('.') : [],
+  };
+}
+
+function compareVersions(left, right) {
+  for (let index = 0; index < 3; index += 1) {
+    if (left.numbers[index] !== right.numbers[index]) return left.numbers[index] - right.numbers[index];
+  }
+  if (left.prerelease.length === 0 && right.prerelease.length === 0) return 0;
+  if (left.prerelease.length === 0) return 1;
+  if (right.prerelease.length === 0) return -1;
+  const width = Math.max(left.prerelease.length, right.prerelease.length);
+  for (let index = 0; index < width; index += 1) {
+    const a = left.prerelease[index];
+    const b = right.prerelease[index];
+    if (a === undefined) return -1;
+    if (b === undefined) return 1;
+    const aNumeric = /^\d+$/.test(a);
+    const bNumeric = /^\d+$/.test(b);
+    if (aNumeric && bNumeric) {
+      if (Number(a) !== Number(b)) return Number(a) - Number(b);
+      continue;
+    }
+    if (aNumeric) return -1;
+    if (bNumeric) return 1;
+    if (a !== b) return a < b ? -1 : 1;
+  }
+  return 0;
+}
+
+function binPathFrom(packageDir, manifest) {
+  const bin = manifest.bin;
+  const relative = typeof bin === 'string' ? bin : (bin && typeof bin === 'object' ? bin[UPSTREAM] : null);
+  if (typeof relative !== 'string' || relative === '') return null;
+  const resolved = path.resolve(packageDir, relative);
+  try {
+    if (!fs.statSync(resolved).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return resolved;
+}
+
+function betterCandidate(best, manifestPath) {
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch {
+    return best;
+  }
+  if (!manifest || manifest.name !== UPSTREAM) return best;
+  const parsed = parseVersion(manifest.version);
+  if (!parsed) return best;
+  if (best && compareVersions(parsed, best.parsed) <= 0) return best;
+  const binPath = binPathFrom(path.dirname(manifestPath), manifest);
+  if (!binPath) return best;
+  return { version: manifest.version, parsed, binPath };
+}
+
+function scanRoot(root, best) {
+  let found = best;
+  for (const base of [root, path.join(root, '_npx')]) {
+    let entries;
+    try {
+      entries = fs.readdirSync(base, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const manifestPath = path.join(base, entry.name, 'node_modules', UPSTREAM, 'package.json');
+      found = betterCandidate(found, manifestPath);
+    }
+  }
+  return found;
+}
+
+function npmCacheRoot() {
+  try {
+    const result = process.platform === 'win32'
+      ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm', 'config', 'get', 'cache'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 10000,
+      })
+      : spawnSync('npm', ['config', 'get', 'cache'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 10000,
+      });
+    if (result.error || result.status !== 0 || typeof result.stdout !== 'string') return null;
+    const lines = result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    return lines.length > 0 ? lines[lines.length - 1] : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolvePinned(env = process.env) {
+  const override = typeof env[CACHE_ENV] === 'string' ? env[CACHE_ENV].trim() : '';
+  let best = null;
+  if (override) {
+    for (const root of override.split(path.delimiter).map((part) => part.trim()).filter(Boolean)) {
+      best = scanRoot(root, best);
+    }
+    return best;
+  }
+  if (env.LOCALAPPDATA) best = scanRoot(path.join(env.LOCALAPPDATA, 'npm-cache'), best);
+  if (best) return best;
+  const cache = npmCacheRoot();
+  if (!cache) return null;
+  return scanRoot(cache, best);
+}
+
 function displayCommand(descriptor) {
   return process.platform === 'win32' ? path.basename(descriptor.command) : descriptor.command;
 }
@@ -48,21 +184,24 @@ function doctorText(env = process.env) {
   return [
     NAME + ' doctor',
     'node: ' + process.version,
-    'upstream: ' + SPEC + ' (pin verified against the npm registry and morluto/rea mcp.json)',
+    'upstream: ' + SPEC + ' (npm latest resolved by npx at launch)',
     'child: ' + [descriptor.command].concat(descriptor.args).join(' '),
     'transport: stdio JSON-RPC; shim diagnostics on stderr; child exit status forwarded',
+    'pinned: ' + PIN_TOKEN + ' anywhere in the argument list runs the highest local ' + UPSTREAM + ' with no update check',
   ].join('\n') + '\n';
 }
 
-function runServer() {
-  const descriptor = childDescriptor();
-  log('starting upstream: ' + [displayCommand(descriptor)].concat(descriptor.args).join(' '));
+function runServer(descriptor) {
+  if (!descriptor.quiet) {
+    log('starting upstream: ' + [displayCommand(descriptor)].concat(descriptor.args).join(' '));
+  }
   let failed = false;
   let childExited = false;
   let killedByUs = false;
   let terminating = false;
   let escalation = null;
   const child = spawn(descriptor.command, descriptor.args, {
+    env: descriptor.env || process.env,
     stdio: 'inherit',
     windowsHide: true,
     shell: false,
@@ -132,8 +271,19 @@ function runServer() {
   return child;
 }
 
+function pinnedDescriptor(env = process.env) {
+  const found = resolvePinned(env);
+  if (!found) {
+    log('pinned: no cached ' + UPSTREAM + '; retrying once with npm_config_offline=true (no download)');
+    const descriptor = childDescriptor(env);
+    return { command: descriptor.command, args: descriptor.args, env: { ...env, npm_config_offline: 'true' } };
+  }
+  log('pinned: ' + UPSTREAM + '@' + found.version + ' (update check skipped)');
+  return { command: process.execPath, args: [found.binPath, 'mcp'], quiet: true };
+}
+
 function main() {
-  const args = process.argv.slice(2);
+  const { pinned, args } = stripPin(process.argv.slice(2));
   if (args.includes('--help') || args.includes('-h')) {
     if (args.length !== 1) return usage(2, process.stderr);
     return usage(0, process.stdout);
@@ -148,12 +298,12 @@ function main() {
     fs.writeSync(1, doctorText());
     return;
   }
-  if (args.includes('--mcp')) {
+  if (args.includes('--mcp') || (pinned && args.includes('mcp'))) {
     if (args.length !== 1) return usage(2, process.stderr);
-    return runServer();
+    return runServer(pinned ? pinnedDescriptor() : childDescriptor());
   }
   if (args.length > 0) return usage(2, process.stderr);
-  return runServer();
+  return runServer(pinned ? pinnedDescriptor() : childDescriptor());
 }
 
 if (require.main === module) main();

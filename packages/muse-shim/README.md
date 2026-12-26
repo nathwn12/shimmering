@@ -7,7 +7,7 @@
 - **Using `muse`?** Run it as usual; paths are in [Quick start](#quick-start).
 - **Maintaining or re-pinning it?** Start at [After a muse update](#after-a-muse-update), [Tests](#tests) and [Build](#build).
 
-[Quick start](#quick-start) • [What it does](#what-it-does) • [Measured performance](#measured-performance) • [Zero-break contract](#zero-break-contract) • [Rollback](#rollback) • [Reference](#reference)
+[Quick start](#quick-start) • [What it does](#what-it-does) • [Measured performance](#measured-performance) • [Zero-break contract](#zero-break-contract) • [Pinned mode](#pinned-mode-pin) • [Rollback](#rollback) • [Reference](#reference)
 
 ## Quick start
 
@@ -96,6 +96,22 @@ muse-fast: fast path disabled; using the original launcher until muse-fast is re
 | `MUSE_FAST_DEBUG=1` | Print the bail reason to stderr on each bail (replaces the loud warning). |
 | `MUSE_FAST_QUIET=1` | Silence loud warnings (fallback still happens). |
 | `MUSE_FAST_IN_SHIM=1` | Internal re-entry marker; do not set by hand. |
+
+## Pinned mode: `@pin`
+
+A trailing literal `@pin` token anywhere in argv switches the shim from "resolve latest / auto-update" to **pinned**: no network, run the version already installed locally, and leave the official chain unable to auto-update. The token is stripped and never reaches a child process; every other token passes through byte-for-byte (so `muse --version @pin` and `muse --help @pin` still work).
+
+```
+muse exec --provider echo hi @pin
+muse-fast: pinned: muse@1.5.5-R11585.1 (update check skipped)
+```
+
+- **Exactly one stderr line**, naming the chosen version: from `.muse-version` in the install dir, else the numerically highest `muse-bin-<ver>.exe` present, else `unknown`. stdout is never written on the run path.
+- **Exact token only:** `--pin`, `--tag=@pin`, `x@pin` and `@PIN` do not match.
+- **Env delta, exactly three vars:** `MUSE_NO_AUTO_UPDATE=1`, `MUSE_SYNC_UPDATE=0`, `MUSE_INTERNAL_UPDATE=0`, set on the shim's own env so both branches inherit them.
+- **Routes through the original launcher by design:** all three keys are in the fast-path env guard (`bailEnvKeys`), so pinned mode bails to the launcher chain, which honours them and skips its own update check. That is the contract, not a bug; no guard is weakened and bare mode is unchanged.
+- **Nothing installed:** still says what happened on stderr (version `unknown`) and fails no worse than the chain already does.
+- **Bare mode untouched:** no `@pin` means no env delta, no stderr line, today's exact argv/env.
 
 ## Rollback
 

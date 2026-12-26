@@ -356,7 +356,265 @@ func TestTerminalFallbackSpacePath(t *testing.T) {
 	}
 }
 
+func TestStripPin(t *testing.T) {
+	cases := []struct {
+		name       string
+		in         []string
+		want       []string
+		wantPinned bool
+	}{
+		{"no pin", []string{"exec", "hi"}, []string{"exec", "hi"}, false},
+		{"no pin empty", []string{}, []string{}, false},
+		{"trailing pin", []string{"exec", "hi", "@pin"}, []string{"exec", "hi"}, true},
+		{"pin in the middle", []string{"exec", "@pin", "hi"}, []string{"exec", "hi"}, true},
+		{"leading pin", []string{"@pin", "exec", "hi"}, []string{"exec", "hi"}, true},
+		{"multiple pins", []string{"@pin", "exec", "@pin", "hi", "@pin"}, []string{"exec", "hi"}, true},
+		{"tag equals untouched", []string{"--tag=@pin"}, []string{"--tag=@pin"}, false},
+		{"suffix untouched", []string{"x@pin"}, []string{"x@pin"}, false},
+		{"prefix untouched", []string{"@pinx"}, []string{"@pinx"}, false},
+		{"dash pin untouched", []string{"--pin"}, []string{"--pin"}, false},
+		{"case sensitive", []string{"@PIN", "@Pin"}, []string{"@PIN", "@Pin"}, false},
+		{"pin only", []string{"@pin"}, []string{}, true},
+		{"pins only", []string{"@pin", "@pin"}, []string{}, true},
+		{"order preserved", []string{"exec", "--provider", "echo", "hi", "@pin"},
+			[]string{"exec", "--provider", "echo", "hi"}, true},
+		{"help with pin", []string{"--help", "@pin"}, []string{"--help"}, true},
+		{"version with pin", []string{"@pin", "--version"}, []string{"--version"}, true},
+	}
+	for _, c := range cases {
+		got, pinned := stripPin(c.in)
+		if !reflect.DeepEqual(got, c.want) || pinned != c.wantPinned {
+			t.Errorf("%s: stripPin(%q) = (%q,%v), want (%q,%v)",
+				c.name, c.in, got, pinned, c.want, c.wantPinned)
+		}
+	}
+}
+
+func TestPinnedEnvDelta(t *testing.T) {
+	want := [][2]string{
+		{"MUSE_NO_AUTO_UPDATE", "1"},
+		{"MUSE_SYNC_UPDATE", "0"},
+		{"MUSE_INTERNAL_UPDATE", "0"},
+	}
+	got := pinnedEnv()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("pinnedEnv() = %q, want %q", got, want)
+	}
+	seen := map[string]bool{}
+	for _, kv := range got {
+		if seen[kv[0]] {
+			t.Errorf("duplicate key %q in pinnedEnv()", kv[0])
+		}
+		seen[kv[0]] = true
+		// Every forced key must trip the fast-path env guard, which is what
+		// routes pinned mode through the original launcher.
+		found := false
+		for _, k := range bailEnvKeys {
+			if strings.EqualFold(k, kv[0]) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("%q is not in bailEnvKeys: pinned mode would not bail", kv[0])
+		}
+	}
+	if delta := pinEnvDelta(false); len(delta) != 0 {
+		t.Errorf("pinEnvDelta(false) = %q, want empty (bare env untouched)", delta)
+	}
+	if delta := pinEnvDelta(true); !reflect.DeepEqual(delta, want) {
+		t.Errorf("pinEnvDelta(true) = %q, want %q", delta, want)
+	}
+}
+
+// TestPinnedEnvBailsFastPath pins the routing contract: the forced keys make
+// a would-be-fast-path invocation bail at the env guard, so pinned mode runs
+// the original launcher (which honours them and skips its update check).
+func TestPinnedEnvBailsFastPath(t *testing.T) {
+	dir := newFakeInstall(t, testReleaseJSON(testVersion, testManifestURL(testVersion)))
+	cwd := t.TempDir()
+	for _, kv := range pinnedEnv() {
+		env := fastEnv(t, cwd)
+		env[strings.ToLower(kv[0])] = kv[1]
+		_, _, _, reason, ok := fastPlan(dir, []string{"--version"}, cwd, env)
+		if ok {
+			t.Fatalf("%s=%s: fastPlan ok = true, want false (pinned must not fast-path)", kv[0], kv[1])
+		}
+		if reason != "env:"+strings.ToLower(kv[0]) {
+			t.Errorf("%s=%s: reason = %q, want env:%s", kv[0], kv[1], reason, strings.ToLower(kv[0]))
+		}
+		if isLoudReason(reason) {
+			t.Errorf("%q must stay quiet: pinned mode emits exactly one stderr line", reason)
+		}
+	}
+}
+
+func TestCompareVersions(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"1.5.5-R11585.1", "1.5.5-R11585.1", 0},
+		{"1.5.5-R11585.1", "1.5.5-R9999.9", 1},
+		{"1.5.5-R9999.9", "1.5.5-R11585.1", -1},
+		{"1.5.10-R1", "1.5.9-R1", 1},
+		{"1.5.5", "1.5.5-R11585.1", -1},
+	}
+	for _, c := range cases {
+		if got := compareVersions(c.a, c.b); got != c.want {
+			t.Errorf("compareVersions(%q,%q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+func TestInstalledVersion(t *testing.T) {
+	dir := t.TempDir()
+	if got := installedVersion(dir); got != "unknown" {
+		t.Errorf("empty dir: installedVersion = %q, want unknown", got)
+	}
+	for _, v := range []string{"1.5.5-R9999.9", "1.5.5-R11585.1", "1.4.9-R12000.1"} {
+		if err := os.WriteFile(filepath.Join(dir, "muse-bin-"+v+".exe"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := installedVersion(dir); got != "1.5.5-R11585.1" {
+		t.Errorf("exe scan: installedVersion = %q, want numerically highest 1.5.5-R11585.1", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".muse-version"), []byte(testVersion+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := installedVersion(dir); got != testVersion {
+		t.Errorf(".muse-version: installedVersion = %q, want %q", got, testVersion)
+	}
+}
+
 func ptr(s string) *string { return &s }
+
+// TestRunPinnedMode proves the pinned contract on the real run() path:
+// no @pin reaches the child, exactly one stderr line names the installed
+// version, the three forced env vars are in the child env, stdout is left
+// entirely to the child, and a pass-through arg still works.
+func TestRunPinnedMode(t *testing.T) {
+	la := t.TempDir()
+	install := filepath.Join(la, "Programs", "muse")
+	if err := os.MkdirAll(install, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "$e = @('MUSE_NO_AUTO_UPDATE','MUSE_SYNC_UPDATE','MUSE_INTERNAL_UPDATE') | ForEach-Object { \"$_=\" + [Environment]::GetEnvironmentVariable($_) }; Write-Output (\"PS-PINNED:[\" + ($args -join '|') + \"]\"); Write-Output ($e -join ';'); exit 7\n"
+	if err := os.WriteFile(filepath.Join(install, ".muse-default-access.ps1"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(install, ".muse-version"), []byte(testVersion+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// No muse.cmd: the chain reaches the PowerShell branch directly and the
+	// re-entry guard is not needed for this path.
+	t.Setenv("LOCALAPPDATA", la)
+	t.Setenv("MUSE_FAST_IN_SHIM", "1")
+	for _, k := range []string{"MUSE_NO_AUTO_UPDATE", "MUSE_SYNC_UPDATE", "MUSE_INTERNAL_UPDATE"} {
+		t.Setenv(k, "sentinel-"+k)
+	}
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{"muse.exe", "exec", "--provider", "echo", "hi", "@pin"}
+
+	oldOut, oldErr := os.Stdout, os.Stderr
+	rOut, wOut, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rErr, wErr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout, os.Stderr = wOut, wErr
+	code := run()
+	_ = wOut.Close()
+	_ = wErr.Close()
+	os.Stdout, os.Stderr = oldOut, oldErr
+	outBytes, _ := io.ReadAll(rOut)
+	_ = rOut.Close()
+	errBytes, _ := io.ReadAll(rErr)
+	_ = rErr.Close()
+	stdout, stderr := string(outBytes), string(errBytes)
+
+	if code != 7 {
+		t.Errorf("run exit = %d, want 7 (launcher code); stderr %q", code, stderr)
+	}
+	if strings.Contains(stdout, "@pin") {
+		t.Errorf("@pin reached the child: stdout = %q", stdout)
+	}
+	if !strings.Contains(stdout, "PS-PINNED:[exec|--provider|echo|hi]") {
+		t.Errorf("stdout = %q, want pinned args without @pin", stdout)
+	}
+	for _, want := range []string{"MUSE_NO_AUTO_UPDATE=1", "MUSE_SYNC_UPDATE=0", "MUSE_INTERNAL_UPDATE=0"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("child env missing %q (stdout %q)", want, stdout)
+		}
+	}
+	wantLine := "muse-fast: pinned: muse@" + testVersion + " (update check skipped)"
+	lines := strings.Split(strings.TrimRight(stderr, "\r\n"), "\n")
+	if len(lines) != 1 || strings.TrimSuffix(lines[0], "\r") != wantLine {
+		t.Errorf("stderr = %q, want exactly one line %q", stderr, wantLine)
+	}
+}
+
+// TestRunBareLeavesEnvAlone pins contract item 1: without @pin nothing is
+// written to stderr and the forced env vars stay whatever the user had.
+func TestRunBareLeavesEnvAlone(t *testing.T) {
+	la := t.TempDir()
+	install := filepath.Join(la, "Programs", "muse")
+	if err := os.MkdirAll(install, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "Write-Output (\"PS-BARE:[\" + ($args -join '|') + \"]\"); exit 3\n"
+	if err := os.WriteFile(filepath.Join(install, ".muse-default-access.ps1"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(install, ".muse-version"), []byte(testVersion+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOCALAPPDATA", la)
+	t.Setenv("MUSE_FAST_IN_SHIM", "1")
+	t.Setenv("MUSE_NO_AUTO_UPDATE", "")
+	t.Setenv("MUSE_SYNC_UPDATE", "")
+	t.Setenv("MUSE_INTERNAL_UPDATE", "")
+	oldArgs := os.Args
+	t.Cleanup(func() { os.Args = oldArgs })
+	os.Args = []string{"muse.exe", "--version"}
+
+	oldOut, oldErr := os.Stdout, os.Stderr
+	rOut, wOut, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rErr, wErr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout, os.Stderr = wOut, wErr
+	code := run()
+	_ = wOut.Close()
+	_ = wErr.Close()
+	os.Stdout, os.Stderr = oldOut, oldErr
+	outBytes, _ := io.ReadAll(rOut)
+	_ = rOut.Close()
+	errBytes, _ := io.ReadAll(rErr)
+	_ = rErr.Close()
+
+	if code != 3 {
+		t.Errorf("run exit = %d, want 3; stdout %q stderr %q", code, string(outBytes), string(errBytes))
+	}
+	if !strings.Contains(string(outBytes), "PS-BARE:[--version]") {
+		t.Errorf("stdout = %q, want untouched args", string(outBytes))
+	}
+	if len(errBytes) != 0 {
+		t.Errorf("stderr = %q, want empty in bare mode", string(errBytes))
+	}
+	if os.Getenv("MUSE_NO_AUTO_UPDATE") != "" || os.Getenv("MUSE_SYNC_UPDATE") != "" || os.Getenv("MUSE_INTERNAL_UPDATE") != "" {
+		t.Error("bare mode mutated the forced env vars")
+	}
+}
 
 func TestIsLoudReason(t *testing.T) {
 	loud := []string{

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `@pin`: a literal `@pin` token anywhere in argv switches the launcher from "resolve latest" to "pinned". Pinned mode makes no network request: it scans `REA_SHIM_NPX_CACHE` (delimiter-separated roots; test seam), then `%LOCALAPPDATA%/npm-cache/_npx`, then the `npm config get cache` root for installed `rea-agents` manifests, picks the highest version by strict semver precedence (1.10.0 > 1.9.9; 2.0.0-rc.1 > 1.10.0; only tied major/minor/patch compare prerelease identifiers, where a version without a prerelease ranks above one with it), and runs `node <local bin> mcp` directly. Stderr: `rea-shim: pinned: rea-agents@<version> (update check skipped)`. With nothing installed it retries the npx path once with `npm_config_offline=true`, logging `rea-shim: pinned: no cached rea-agents; retrying once with npm_config_offline=true (no download)`. `@pin` is stripped and never reaches the child; `--help`/`-h`/`--version`/`--doctor` ignore it, and `--doctor` gained one read-only pinned-mode line. Bare launcher behaviour is unchanged.
+
 ### Changed
 
 - Pruned prose comments in test fixtures (9 across three fixture files); the launcher itself is untouched and still zero-dependency with the `rea-agents@7.1.0` pin unchanged. Keywords refreshed (`stdio` dropped, `cli` added; 12 kept). No runtime behaviour changed.

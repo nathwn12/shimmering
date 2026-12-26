@@ -2,6 +2,6 @@
   "name": "hand-shim",
   "private": true,
   "scripts": {
-    "test": "node --check hand-shim.cjs"
+    "test": "node --check hand-shim.cjs && node --test \"test/**/*.test.js\""
   }
 }
