@@ -1,6 +1,12 @@
 {
   "name": "hand-shim",
+  "version": "0.1.0",
+  "description": "Unofficial MCP launcher for hand-mcp. Bare mode resolves the latest hand-mcp from npm; pin mode runs the newest installed copy with no network.",
   "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "test": "node --check hand-shim.cjs && node --test \"test/**/*.test.js\""
   }

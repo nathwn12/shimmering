@@ -7,6 +7,8 @@
   "scripts": {
     "test": "node --check internal/mcp-latest.cjs && npm test --workspaces --if-present && go -C packages/muse-shim test ./...",
     "sync:mcp": "node scripts/sync-mcp.cjs",
-    "check:mcp": "node scripts/sync-mcp.cjs --check"
+    "check:mcp": "node scripts/sync-mcp.cjs --check",
+    "doctor": "node scripts/doctor.cjs",
+    "build:muse": "go -C packages/muse-shim build -trimpath -ldflags \"-s -w\" -o dist/muse.exe ."
   }
 }

@@ -1,35 +1,65 @@
 'use strict';
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 
 const PIN = '@pin';
-const REGISTRY = 'https://registry.npmjs.org';
+const REGISTRY = (process.env.AGENT_MCP_REGISTRY || 'https://registry.npmjs.org').replace(/\/+$/, '');
+const INSTALL_TIMEOUT_MS = 120000;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/;
 
 function storeRoot() {
-  return process.env.AGENT_MCP_LATEST_DIR || path.join(process.env.LOCALAPPDATA, 'Programs', 'agent-mcp-latest');
-}
-
-function parse(value) {
-  const dash = value.indexOf('-');
-  const [major, minor, patch] = (dash < 0 ? value : value.slice(0, dash)).split('.').map(Number);
-  return { major, minor, patch, pre: dash < 0 ? '' : value.slice(dash + 1) };
+  if (process.env.AGENT_MCP_LATEST_DIR) return process.env.AGENT_MCP_LATEST_DIR;
+  if (process.env.LOCALAPPDATA) return path.join(process.env.LOCALAPPDATA, 'Programs', 'agent-mcp-latest');
+  if (process.env.XDG_DATA_HOME) return path.join(process.env.XDG_DATA_HOME, 'agent-mcp-latest');
+  return path.join(os.homedir(), '.local', 'share', 'agent-mcp-latest');
 }
 
 function compare(a, b) {
+  const parse = (v) => {
+    const dash = v.indexOf('-');
+    return {
+      core: (dash < 0 ? v : v.slice(0, dash)).split('.').map(Number),
+      pre: dash < 0 ? [] : v.slice(dash + 1).split('.'),
+    };
+  };
   const x = parse(a);
   const y = parse(b);
-  for (const key of ['major', 'minor', 'patch']) if (x[key] !== y[key]) return x[key] - y[key];
-  if (!x.pre !== !y.pre) return x.pre ? -1 : 1;
-  return x.pre < y.pre ? -1 : x.pre > y.pre ? 1 : 0;
+  for (let i = 0; i < 3; i += 1) if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i];
+  if (x.pre.length === 0 && y.pre.length === 0) return 0;
+  if (x.pre.length === 0) return 1;
+  if (y.pre.length === 0) return -1;
+  const width = Math.max(x.pre.length, y.pre.length);
+  for (let i = 0; i < width; i += 1) {
+    if (i >= x.pre.length) return -1;
+    if (i >= y.pre.length) return 1;
+    const aNum = /^\d+$/.test(x.pre[i]);
+    const bNum = /^\d+$/.test(y.pre[i]);
+    if (aNum && bNum) {
+      if (Number(x.pre[i]) !== Number(y.pre[i])) return Number(x.pre[i]) - Number(y.pre[i]);
+    } else if (aNum !== bNum) return aNum ? -1 : 1;
+    else if (x.pre[i] !== y.pre[i]) return x.pre[i] < y.pre[i] ? -1 : 1;
+  }
+  return 0;
 }
 
-function installed(root) {
+// Highest installed version that is actually runnable. A corrupt or
+// partial directory never shadows a good older install: it is skipped
+// here and repaired by ensure() when that version is (re)installed.
+function installed(root, name) {
   let entries;
   try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return null; }
-  const versions = entries.filter(item => item.isDirectory() && SEMVER.test(item.name)).map(item => item.name);
-  return versions.sort(compare).pop() || null;
+  const versions = entries
+    .filter(item => item.isDirectory() && SEMVER.test(item.name))
+    .map(item => item.name)
+    .sort(compare)
+    .reverse();
+  if (!name) return versions[0] || null;
+  for (const version of versions) {
+    try { entry(path.join(root, version), name, version); return version; } catch { /* corrupt: try older */ }
+  }
+  return null;
 }
 
 async function latest(name) {
@@ -48,19 +78,29 @@ function entry(dir, name, version) {
   return file;
 }
 
+function validInstall(dest, name, version) {
+  if (!fs.existsSync(dest)) return false;
+  try { entry(dest, name, version); return true; } catch { return false; }
+}
+
 function ensure(name, root, version) {
   const dest = path.join(root, version);
-  if (fs.existsSync(dest)) return dest;
+  if (validInstall(dest, name, version)) return dest;
   fs.mkdirSync(root, { recursive: true });
   const stage = fs.mkdtempSync(path.join(root, '.install-'));
   try {
     const npm = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
     execFileSync(process.execPath, [npm, 'install', '--prefix', stage, '--registry', REGISTRY,
       '--no-save', '--no-package-lock', '--no-audit', '--no-fund', `${name}@${version}`],
-      { stdio: ['ignore', 2, 2], windowsHide: true });
+      { stdio: ['ignore', 2, 2], windowsHide: true, timeout: INSTALL_TIMEOUT_MS });
     entry(stage, name, version);
     try { fs.renameSync(stage, dest); }
-    catch (err) { if (!fs.existsSync(dest)) throw err; }
+    catch {
+      // A corrupt/partial install (or a racing winner) already occupies
+      // dest; the staged copy is validated, so replace it wholesale.
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.renameSync(stage, dest);
+    }
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }
@@ -68,7 +108,9 @@ function ensure(name, root, version) {
 }
 
 // `pin` (alias `@pin`) is a soft lock: no registry request, highest installed
-// version. `bare` is the default: resolve registry latest on every launch.
+// version. `bare` is the default: resolve registry latest on every launch,
+// falling back to the newest installed version when the registry or the
+// install itself fails, so a network outage never takes the server down.
 function mode(argv) {
   let pinned = false;
   let bare = false;
@@ -84,18 +126,48 @@ function mode(argv) {
   return { pinned, args };
 }
 
-module.exports = async function launch(name) {
-  const { pinned, args } = mode(process.argv.slice(2));
-  const root = path.join(storeRoot(), name);
-  const cached = pinned ? installed(root) : null;
-  const version = cached || await latest(name);
-  const dir = ensure(name, root, version);
-  if (pinned) console.error(cached
-    ? `pinned: ${name}@${version} (update check skipped)`
-    : `pinned: ${name}@${version} (installed on first use; update check skipped)`);
-  else console.error(`bare: ${name}@${version} (registry checked)`);
-  const child = spawn(process.execPath, [entry(dir, name, version), ...args], { stdio: 'inherit', windowsHide: true });
+function spawnChild(file, args) {
+  const child = spawn(process.execPath, [file, ...args], { stdio: 'inherit', windowsHide: true });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => child.kill(signal));
   child.on('error', err => { console.error(err.message); process.exitCode = 1; });
   child.on('exit', code => process.exit(code ?? 1));
+}
+
+module.exports = async function launch(name) {
+  const { pinned, args } = mode(process.argv.slice(2));
+  const root = path.join(storeRoot(), name);
+  if (!pinned) {
+    let version;
+    try {
+      version = await latest(name);
+    } catch (err) {
+      const fallback = installed(root, name);
+      if (!fallback) throw err;
+      console.error(`bare: registry unavailable (${err.message}); using installed ${name}@${fallback} (fallback)`);
+      return spawnChild(entry(ensure(name, root, fallback), name, fallback), args);
+    }
+    let dir;
+    try {
+      dir = ensure(name, root, version);
+    } catch (err) {
+      const fallback = installed(root, name);
+      if (!fallback || fallback === version) throw err;
+      console.error(`bare: install of ${name}@${version} failed (${err.message}); using installed ${name}@${fallback} (fallback)`);
+      dir = ensure(name, root, fallback);
+      version = fallback;
+    }
+    console.error(`bare: ${name}@${version} (registry checked)`);
+    return spawnChild(entry(dir, name, version), args);
+  }
+  const cached = installed(root, name);
+  const version = cached || await latest(name);
+  const dir = ensure(name, root, version);
+  console.error(cached
+    ? `pinned: ${name}@${version} (update check skipped)`
+    : `pinned: ${name}@${version} (installed on first use; update check skipped)`);
+  return spawnChild(entry(dir, name, version), args);
 };
+
+module.exports.storeRoot = storeRoot;
+module.exports.installed = installed;
+module.exports.compare = compare;

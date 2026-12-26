@@ -181,3 +181,50 @@ test('the flat _shared copy runs from a directory holding only the two files', (
   assert.match(result.stderr, RESOLVED('1.2.3'));
   assert.match(result.stderr, /\(update check skipped\)/);
 });
+test('bare falls back to the newest installed version when the registry is unreachable', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['1.2.3']);
+  const result = run(t, entry, ['hello'], { root, fetchMode: 'throw' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['hello']) + '\n');
+  assert.match(result.stderr, /bare: registry unavailable .*using installed hand-mcp@1\.2\.3 \(fallback\)/);
+  assert.deepEqual(result.installs, [], 'fallback must not run npm');
+});
+
+test('bare with an empty store and a dead registry fails with the registry error', (t) => {
+  const { entry } = deploy(t);
+  const root = temporary(t, 'shim-dead-');
+  const result = run(t, entry, ['hello'], { root, fetchMode: 'throw' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /network used/);
+});
+
+test('a corrupt newest install never shadows a good older one', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['1.2.3', '9.9.9']);
+  fs.rmSync(path.join(root, 'hand-mcp', '9.9.9', 'node_modules', 'hand-mcp', 'bin.js'));
+  const result = run(t, entry, ['@pin'], { root });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, RESOLVED('1.2.3'));
+});
+
+test('bare repairs a corrupt install of the latest version instead of dead-ending', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['9.9.9']);
+  fs.rmSync(path.join(root, 'hand-mcp', '9.9.9', 'node_modules', 'hand-mcp', 'bin.js'));
+  const result = run(t, entry, ['hello'], { root, fetchMode: 'meta' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['hello']) + '\n');
+  assert.deepEqual(result.installs, ['hand-mcp@9.9.9'], 'corrupt latest is reinstalled once');
+});
+
+// prerelease ordering is strict semver, not lexical: rc.10 > rc.2
+test('prerelease identifiers compare numerically, not lexically', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['2.0.0-rc.2', '2.0.0-rc.10']);
+  const result = run(t, entry, ['@pin'], { root });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, RESOLVED('2.0.0-rc.10'));
+});
+

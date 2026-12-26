@@ -381,8 +381,22 @@ func TestStripPin(t *testing.T) {
 		{"help with pin", []string{"--help", "@pin"}, []string{"--help"}, true},
 		{"version with pin", []string{"@pin", "--version"}, []string{"--version"}, true},
 	}
+	cases = append(cases,
+		struct {
+			name       string
+			in         []string
+			want       []string
+			wantPinned bool
+		}{"pin word", []string{"exec", "pin", "hi"}, []string{"exec", "hi"}, true},
+		struct {
+			name       string
+			in         []string
+			want       []string
+			wantPinned bool
+		}{"bare word", []string{"exec", "bare", "hi"}, []string{"exec", "hi"}, false},
+	)
 	for _, c := range cases {
-		got, pinned := stripPin(c.in)
+		got, pinned, _ := stripPin(c.in)
 		if !reflect.DeepEqual(got, c.want) || pinned != c.wantPinned {
 			t.Errorf("%s: stripPin(%q) = (%q,%v), want (%q,%v)",
 				c.name, c.in, got, pinned, c.want, c.wantPinned)

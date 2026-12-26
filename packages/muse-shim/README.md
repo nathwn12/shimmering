@@ -97,9 +97,9 @@ muse-fast: fast path disabled; using the original launcher until muse-fast is re
 | `MUSE_FAST_QUIET=1` | Silence loud warnings (fallback still happens). |
 | `MUSE_FAST_IN_SHIM=1` | Internal re-entry marker; do not set by hand. |
 
-## Pinned mode: `@pin`
+## Mode tokens: `pin`, `bare`, `@pin`
 
-A trailing literal `@pin` token anywhere in argv switches the shim from "resolve latest / auto-update" to **pinned**: no network, run the version already installed locally, and leave the official chain unable to auto-update. The token is stripped and never reaches a child process; every other token passes through byte-for-byte (so `muse --version @pin` and `muse --help @pin` still work).
+Same dialect as the JS shims. A `pin` or `@pin` token anywhere in argv switches the shim from "resolve latest / auto-update" to **pinned**: no network, run the version already installed locally, and leave the official chain unable to auto-update. `bare` is the default spelling (check, run latest). Tokens are stripped and never reach a child process; every other token passes through byte-for-byte (so `muse --version @pin` and `muse --help @pin` still work). `pin` together with `bare` is a conflict: exit 1, `muse-fast: conflicting mode tokens: pin and bare`.
 
 ```
 muse exec --provider echo hi @pin
@@ -107,12 +107,11 @@ muse-fast: pinned: muse@1.5.5-R11585.1 (update check skipped)
 ```
 
 - **Exactly one stderr line**, naming the chosen version: from `.muse-version` in the install dir, else the numerically highest `muse-bin-<ver>.exe` present, else `unknown`. stdout is never written on the run path.
-- **Exact token only:** `--pin`, `--tag=@pin`, `x@pin` and `@PIN` do not match.
-- **No word form, by design:** muse's first positional argument is a free-form prompt, so a bare `pin` word would be read as a prompt; `@pin` is the only pinned spelling for muse.
+- **Exact tokens only:** `--pin`, `--tag=@pin`, `x@pin` and `@PIN` do not match. The bare `pin` word is stripped wherever it appears (same as `@pin`), so a prompt consisting of exactly `pin` cannot be sent to `muse exec` — use `./pin` or `\"pin\"` for that; `@pin` remains unambiguous.
 - **Env delta, exactly three vars:** `MUSE_NO_AUTO_UPDATE=1`, `MUSE_SYNC_UPDATE=0`, `MUSE_INTERNAL_UPDATE=0`, set on the shim's own env so both branches inherit them.
 - **Routes through the original launcher by design:** all three keys are in the fast-path env guard (`bailEnvKeys`), so pinned mode bails to the launcher chain, which honours them and skips its own update check. That is the contract, not a bug; no guard is weakened and bare mode is unchanged.
 - **Nothing installed:** still says what happened on stderr (version `unknown`) and fails no worse than the chain already does.
-- **Bare mode untouched:** no `@pin` means no env delta, no stderr line, today's exact argv/env.
+- **Bare mode untouched:** no mode token (or `bare` alone) means no env delta, no stderr line, today's exact argv/env.
 
 ## Rollback
 

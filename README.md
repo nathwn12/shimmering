@@ -91,9 +91,11 @@ Bare means latest. Two mode words control the update check: `pin` is a soft lock
 | `rea-shim pin` | Use the newest `rea-agents` already cached locally. No download. |
 | `rea-shim bare` | Bare, spelled out: resolve `rea-agents@latest` with npx every launch. |
 | `rea-shim @pin` | Legacy alias of `pin`: same behaviour. |
-| `muse --version @pin` | Strip the token, run the installed binary with auto-update disabled. |
+| `muse --version @pin`, `muse --version pin`, `muse --version bare` | Same dialect as the JS shims: strip the token; `pin`/`@pin` runs the installed binary with auto-update disabled, `bare` is the default. `pin` with `bare` is a conflict: exit 1, `muse-fast: conflicting mode tokens: pin and bare`. |
 
 Mode tokens are exact and case-sensitive: `pin`, `bare`, `@pin`. `--pin`, `x@pin` and `@PIN` are not tokens; they pass through untouched and stay unsupported. Tokens are stripped before the child process, so nothing upstream ever sees them. Repeats are fine (`pin pin`). `pin` together with `bare` is a conflict: exit 1, `<prefix>: conflicting mode tokens: pin and bare` on stderr. Cold start still works: `pin` with an empty store installs once, then says so on stderr. The npm shims name the mode and version on stderr behind their own prefix: `pinned: <pkg>@<version> (update check skipped)` for pin, `bare: <pkg>@<version> (registry checked)` for bare.
+
+**Never-breaks fallback:** bare mode still checks the registry on every launch, but if the registry is unreachable — or installing the newest version fails — the shim falls back to the newest valid install already in the store and says so on stderr (`bare: registry unavailable (...); using installed <pkg>@<version> (fallback)`), instead of dying with the MCP server. A corrupt or partial version directory is detected and repaired by reinstalling that version. Only bare mode with an empty store and a dead registry fails, and it fails with the registry error.
 
 ## Deploy
 
@@ -104,17 +106,20 @@ The repository is not a runtime location. Copy source outward:
 | Muse | `%LOCALAPPDATA%\Programs\muse\muse.exe` and `%USERPROFILE%\.local\bin\muse2.exe` |
 | Hand | `%USERPROFILE%\.config\opencode\_shared\hand-shim.cjs` and its `hand-launch.cjs` entry |
 | Donsetch | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` and its `donsetch-launch.cjs` entry |
-| REA | Bun global `rea-shim`, installed from a tarball kept under `S:/artifacts/retained/rea-shim/` |
+| REA | Bun global `rea-shim`, installed from a tarball kept under `<artifacts-dir>/rea-shim/` |
 
 ```powershell
 npm run sync:mcp     # copy both OpenCode shims and their helper into _shared
 npm run check:mcp    # compare installed bytes against source, no writes
+npm run doctor       # read-only: what is installed, what is missing, what drifted
 opencode mcp list    # confirm both servers connect
 ```
 
-Muse: `go -C packages/muse-shim build -o "$env:TEMP\muse.exe" .`, test it, then copy it to both destinations.
+Deploy target and store are configuration, not constants: `SHIMMERING_MCP_DEST` (or `sync-mcp --dest <dir>`) overrides the `_shared` destination, `AGENT_MCP_LATEST_DIR` overrides the version store, and `AGENT_MCP_REGISTRY` overrides the npm registry. Defaults: OpenCode `_shared`, `%LOCALAPPDATA%\Programs\agent-mcp-latest` on Windows (`~/.local/share/agent-mcp-latest` elsewhere), `https://registry.npmjs.org`.
 
-REA: `npm pack --pack-destination S:/artifacts/retained/rea-shim/rea-shim-<date>` inside the package, then install the tarball with Bun globally. Never pack into `%TEMP%` and never link the working tree: the global install pins the tarball path, so deleting it breaks `bun update -g`.
+Muse: `go -C packages/muse-shim build -trimpath -ldflags "-s -w" -o "$env:TEMP\muse.exe" .` (stripped: ~3.6 MB vs ~5.3 MB), test it, then copy it to both destinations.
+
+REA: `npm pack --pack-destination <artifacts-dir>/rea-shim/rea-shim-<date>` inside the package, then install the tarball with Bun globally. Never pack into `%TEMP%` and never link the working tree: the global install pins the tarball path, so deleting it breaks `bun update -g`.
 
 ## Verification
 

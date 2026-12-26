@@ -116,24 +116,30 @@ func readTrimmed(path string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// --- pinned mode: a literal `@pin` token ---
-// `@pin` switches the shim from "resolve latest / auto-update" to pinned:
-// no network, use the version already installed locally, and make the
-// official chain unable to auto-update. The token is stripped and never
-// reaches the child; every other token passes through byte-for-byte.
+// --- mode tokens: `pin` / `@pin` / `bare` ---
+// Same dialect as the JS shims: `pin` (alias `@pin`) switches the shim from
+// "resolve latest / auto-update" to pinned: no network, use the version
+// already installed locally, and make the official chain unable to
+// auto-update. `bare` is the default spelling: check the registry, run
+// latest. Tokens are stripped and never reach the child; every other token
+// passes through byte-for-byte, order preserved.
 
-// stripPin removes every exact literal `@pin` token (case-sensitive; not
-// `--pin`, `--tag=@pin` or `x@pin`), preserving order and all other tokens.
-func stripPin(args []string) (out []string, pinned bool) {
+// stripPin removes every exact `pin`, `@pin` or `bare` token
+// (case-sensitive; not `--pin`, `--tag=@pin` or `x@pin`).
+func stripPin(args []string) (out []string, pinned bool, bare bool) {
 	out = make([]string, 0, len(args))
 	for _, a := range args {
-		if a == "@pin" {
+		switch a {
+		case "@pin", "pin":
 			pinned = true
+			continue
+		case "bare":
+			bare = true
 			continue
 		}
 		out = append(out, a)
 	}
-	return out, pinned
+	return out, pinned, bare
 }
 
 // pinnedEnv is the complete env delta for pinned mode: exactly three vars,
@@ -865,9 +871,15 @@ func terminalFallback(dir string, args []string) int {
 func main() { os.Exit(run()) }
 
 func run() (code int) {
-	// @pin is resolved before anything else: it is stripped here and never
-	// reaches a child process (fast path, launcher chain, or PowerShell).
-	args, pinned := stripPin(os.Args[1:])
+	// Mode tokens are resolved before anything else: they are stripped
+	// here and never reach a child process (fast path, launcher chain, or
+	// PowerShell). pin together with bare is the same hard conflict the
+	// JS shims report.
+	args, pinned, bare := stripPin(os.Args[1:])
+	if pinned && bare {
+		fmt.Fprintln(os.Stderr, "muse-fast: conflicting mode tokens: pin and bare")
+		return 1
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			fmt.Fprintf(os.Stderr, "muse-fast: WARNING: internal error (%v); using the original launcher\n", r)

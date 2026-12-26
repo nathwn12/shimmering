@@ -178,6 +178,9 @@ function resolvePinned(env = process.env) {
   }
   if (env.LOCALAPPDATA) best = scanRoot(path.join(env.LOCALAPPDATA, 'npm-cache'), best);
   if (best) return best;
+  const home = env.USERPROFILE || env.HOME;
+  if (home) best = scanRoot(path.join(home, '.npm'), best);
+  if (best) return best;
   const cache = npmCacheRoot();
   if (!cache) return null;
   return scanRoot(cache, best);
@@ -189,12 +192,16 @@ function displayCommand(descriptor) {
 
 function doctorText(env = process.env) {
   const descriptor = childDescriptor(env);
+  const found = resolvePinned(env);
   return [
     NAME + ' doctor',
     'node: ' + process.version,
     'upstream: ' + SPEC + ' (npm latest resolved by npx at launch)',
     'child: ' + [descriptor.command].concat(descriptor.args).join(' '),
     'transport: stdio JSON-RPC; shim diagnostics on stderr; child exit status forwarded',
+    'cached: ' + (found
+      ? UPSTREAM + '@' + found.version + ' pinned candidate (' + found.binPath + ')'
+      : 'none (bare mode fetches ' + SPEC + ' via npx)'),
     'pinned: ' + PIN_TOKEN + ' anywhere in the argument list runs the highest local ' + UPSTREAM + ' with no update check',
   ].join('\n') + '\n';
 }

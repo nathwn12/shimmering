@@ -343,3 +343,30 @@ test('pin and bare words keep the informational flags silent and read-only', (t)
   }
   assert.deepEqual(fs.readdirSync(home), [], 'informational flags must not create an install root');
 });
+test('--doctor reports the cached pin candidate when one exists', (t) => {
+  const cache = temporary(t, 'rea-shim-doctor-cache-');
+  fabricate(path.join(cache, '_npx', 'abc'), '6.1.0');
+  const result = spawnSync(process.execPath, [BIN, '--doctor'], {
+    cwd: PACKAGE_DIR, encoding: 'utf8', timeout: TIMEOUT_MS,
+    env: Object.assign({}, process.env, { REA_SHIM_NPX_CACHE: cache, PATH: TRIPWIRE_DIR }),
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes('cached: rea-agents@6.1.0'), 'doctor must name the detected cache: ' + result.stdout);
+  assert.equal(result.stderr, '');
+});
+
+test('pinned mode finds the cache under ~/.npm without shelling out to npm', (t) => {
+  const home = temporary(t, 'rea-shim-home-cache-');
+  fabricate(path.join(home, '.npm', '_npx', 'xyz'), '7.0.0');
+  const run = runBin(t, ['mcp', '@pin'], {
+    REA_SHIM_NPX_CACHE: '',
+    LOCALAPPDATA: '',
+    USERPROFILE: home,
+    HOME: home,
+    PATH: TRIPWIRE_DIR,
+  });
+  assert.equal(run.result.status, 0, run.result.stderr);
+  assertNoNpx(run);
+  assert.equal(WARM.exec(run.result.stderr)[1], '7.0.0');
+});
+
