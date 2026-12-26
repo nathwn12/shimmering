@@ -16,4 +16,5 @@ jobs:
         with:
           go-version: '1.27'
       - run: npm test
-      - run: npm run check:mcp -- --check || true
+      - if: runner.os == 'Windows'
+        run: npm run check:mcp
