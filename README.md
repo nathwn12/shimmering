@@ -102,8 +102,8 @@ The repository is not a runtime location. Copy source outward:
 | Package | Destination |
 | --- | --- |
 | Muse | `%LOCALAPPDATA%\Programs\muse\muse.exe` and `%USERPROFILE%\.local\bin\muse2.exe` |
-| Hand | `%USERPROFILE%\.config\opencode\_shared\hand-shim.cjs` |
-| Donsetch | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` |
+| Hand | `%USERPROFILE%\.config\opencode\_shared\hand-shim.cjs` and its `hand-launch.cjs` entry |
+| Donsetch | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` and its `donsetch-launch.cjs` entry |
 | REA | Bun global `rea-shim`, installed from a tarball kept under `S:/artifacts/retained/rea-shim/` |
 
 ```powershell
