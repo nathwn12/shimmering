@@ -1,7 +1,7 @@
 {
   "name": "hand-shim",
   "version": "0.1.0",
-  "description": "Unofficial MCP launcher for hand-mcp. Bare mode resolves the latest hand-mcp from npm; pin mode runs the newest installed copy with no network.",
+  "description": "Unofficial MCP launcher for hand (https://github.com/nathwn12/hand). Bare mode resolves the latest hand-mcp from npm; pin mode runs the newest installed copy with no network.",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -9,5 +9,11 @@
   },
   "scripts": {
     "test": "node --check hand-shim.cjs && node --test \"test/**/*.test.js\""
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nathwn12/shimmering.git"
+  },
+  "homepage": "https://github.com/nathwn12/hand",
+  "bugs": "https://github.com/nathwn12/hand/issues"
 }

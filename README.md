@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Shimmering</h1>
   <p><strong>Never-breaks launchers for moving AI tools: one stable command in front of every upstream — always on latest, instantly pinnable offline.</strong></p>
-  <p><code>muse</code> · <code>hand-mcp</code> · <code>donsetch</code> · <code>rea-agents</code> (<a href="https://github.com/morluto/rea">morluto/rea</a>)</p>
+  <p><code>muse</code> · <a href="https://github.com/nathwn12/hand"><code>hand</code></a> · <a href="https://github.com/dondai44423/donsetch"><code>donsetch</code></a> · <a href="https://github.com/morluto/rea"><code>rea</code></a></p>
   <p>
     <a href="https://github.com/nathwn12/shimmering/actions/workflows/test.yml"><img src="https://github.com/nathwn12/shimmering/actions/workflows/test.yml/badge.svg" alt="CI tests" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
@@ -57,9 +57,9 @@ opencode mcp list
 | Package | Command | Upstream it fronts | Run it |
 | --- | --- | --- | --- |
 | [muse-shim](packages/muse-shim) | `muse`, `muse2` | Official Muse launcher chain | `muse --version` |
-| [hand-shim](packages/hand-shim) | `hand-shim.cjs` | `hand-mcp` | `node hand-shim.cjs mcp` |
-| [donsetch-shim](packages/donsetch-shim) | `donsetch-shim.cjs` | `donsetch` | `node donsetch-shim.cjs mcp --supervised` |
-| [rea-shim](packages/rea-shim) | `rea-shim` | `rea-agents` ([morluto/rea](https://github.com/morluto/rea)) | `npx -y rea-shim@latest` |
+| [hand-shim](packages/hand-shim) | `hand-shim.cjs` | [`hand`](https://github.com/nathwn12/hand) | `node hand-shim.cjs mcp` |
+| [donsetch-shim](packages/donsetch-shim) | `donsetch-shim.cjs` | [`donsetch`](https://github.com/dondai44423/donsetch) | `node donsetch-shim.cjs mcp --supervised` |
+| [rea-shim](packages/rea-shim) | `rea-shim` | [`rea`](https://github.com/morluto/rea) | `npx -y rea-shim@latest` |
 
 One package, one blast radius: each shim owns its directory and tests. This repo is the source of truth, never a runtime target — nothing is symlinked into a live install.
 
@@ -78,14 +78,14 @@ muse exec --provider echo hi
 
 ### Hand and Donsetch
 
-MCP stdio servers launched from OpenCode, resolving versions through the shared helper in [`internal/mcp-latest.cjs`](internal/mcp-latest.cjs). stdout carries JSON-RPC frames only; every diagnostic goes to stderr.
+MCP stdio servers launched from OpenCode, resolving versions through the shared helper in [`internal/mcp-latest.cjs`](internal/mcp-latest.cjs): [`hand`](https://github.com/nathwn12/hand) (headless browser + Windows desktop automation) and [`donsetch`](https://github.com/dondai44423/donsetch) (web fetch/search/crawl/screenshot — no keys, no accounts). stdout carries JSON-RPC frames only; every diagnostic goes to stderr.
 
 - Versioned installs land in a per-package store: `%LOCALAPPDATA%\Programs\agent-mcp-latest\<package>\<version>` on Windows, `~/.local/share/agent-mcp-latest` elsewhere (override: `AGENT_MCP_LATEST_DIR`).
 - Installed copies live flat in `~/.config/opencode/_shared` — deployment is a copy, never a link.
 
 ### REA
 
-One-line MCP launcher for [morluto/rea](https://github.com/morluto/rea): no upstream code, no install hook, no runtime dependency. Resolves `rea-agents@latest` with npx at launch; `--doctor` prints the exact child command (and the detected pin candidate) and exits 0 downloading nothing. Spawns through `ComSpec` on Windows so GUI clients that cannot resolve `npx.cmd` still start.
+One-line MCP launcher for [`rea`](https://github.com/morluto/rea): no upstream code, no install hook, no runtime dependency. Resolves `rea-agents@latest` with npx at launch; `--doctor` prints the exact child command (and the detected pin candidate) and exits 0 downloading nothing. Spawns through `ComSpec` on Windows so GUI clients that cannot resolve `npx.cmd` still start.
 
 ## Pin Mode
 
@@ -96,7 +96,7 @@ Bare means latest. `pin` is a soft lock: pause the update checker, run the highe
 | `donsetch-shim mcp` | Bare (default): resolve npm latest, install if missing, run it. |
 | `donsetch-shim mcp bare` | Bare, spelled out: same as above. |
 | `donsetch-shim mcp pin` / `@pin` | Pin: highest installed version. No network. |
-| `hand mcp pin`, `hand mcp bare` | Same pairing for `hand-mcp`. |
+| `hand-shim mcp pin` / `@pin`, `hand-shim mcp bare` | Same pairing for `hand`. |
 | `rea-shim pin` / `@pin` | Newest cached `rea-agents`. No download. |
 | `rea-shim bare` | Resolve `rea-agents@latest` with npx every launch. |
 | `muse --version pin` / `@pin` / `bare` | Token stripped; pin runs the installed binary with auto-update disabled. |
@@ -159,13 +159,7 @@ REA: `npm pack --pack-destination <artifacts-dir>/rea-shim/rea-shim-<date>` in t
 
 Keep machine configuration, credentials, and build output out of git (`node_modules/`, `*.exe`, `.env*` are ignored).
 
-## Provenance
-
-Source snapshots, imported once and maintained here:
-
-- Muse: `nathwn12/muse-shim` at `4f4e2a3`, equivalence fixtures included.
-- REA: `nathwn12/oc-collections` at `bb178e1`, `packages/rea-shim` only.
-- Hand and Donsetch: the OpenCode `_shared` scripts and their shared helper.
+- **Upstreams:** [`hand`](https://github.com/nathwn12/hand) · [`donsetch`](https://github.com/dondai44423/donsetch) · [`rea`](https://github.com/morluto/rea)
 
 ## License
 

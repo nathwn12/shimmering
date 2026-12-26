@@ -1,7 +1,7 @@
 {
   "name": "donsetch-shim",
   "version": "0.1.0",
-  "description": "Unofficial MCP launcher for donsetch. Bare mode resolves the latest donsetch from npm; pin mode runs the newest installed copy with no network.",
+  "description": "Unofficial MCP launcher for donsetch (https://github.com/dondai44423/donsetch). Bare mode resolves the latest donsetch from npm; pin mode runs the newest installed copy with no network.",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -9,5 +9,11 @@
   },
   "scripts": {
     "test": "node --check donsetch-shim.cjs && node --test \"test/**/*.test.js\""
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nathwn12/shimmering.git"
+  },
+  "homepage": "https://github.com/dondai44423/donsetch",
+  "bugs": "https://github.com/dondai44423/donsetch/issues"
 }
