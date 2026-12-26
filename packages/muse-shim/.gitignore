@@ -1,0 +1,12 @@
+# Local Python virtual environment
+.venv/
+
+# Build output
+dist/
+*.exe
+
+# Scratch directories
+scratch/
+scratch-*/
+_scratch/
+.scratch/
