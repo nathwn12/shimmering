@@ -1,0 +1,12 @@
+{
+  "name": "shimmering",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "node --check internal/mcp-latest.cjs && npm test --workspaces --if-present && go -C packages/muse-shim test ./...",
+    "sync:mcp": "node scripts/sync-mcp.cjs",
+    "check:mcp": "node scripts/sync-mcp.cjs --check"
+  }
+}
