@@ -26,7 +26,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 )
@@ -827,18 +826,6 @@ func fallbackPS(dir string, args []string) int {
 	return code
 }
 
-// terminalCmdLine builds the cmd.exe command line that runs muse.cmd with
-// args. The path is always quoted and /s makes cmd strip the outer quote
-// pair, so install paths containing spaces work with quoted arguments too.
-func terminalCmdLine(cmdExe, cmdPath string, args []string) string {
-	parts := make([]string, 0, len(args)+1)
-	parts = append(parts, `"`+cmdPath+`"`)
-	for _, a := range args {
-		parts = append(parts, syscall.EscapeArg(a))
-	}
-	return `"` + cmdExe + `" /s /c "` + strings.Join(parts, " ") + `"`
-}
-
 // terminalFallback delegates to the official muse.cmd entry point itself
 // (via cmd.exe), so whatever the installed chain becomes after an update
 // is what runs. MUSE_FAST_IN_SHIM=1 marks the re-entry so a future
@@ -859,7 +846,7 @@ func terminalFallback(dir string, args []string) int {
 			}
 			childEnv := append(os.Environ(), "MUSE_FAST_IN_SHIM=1")
 			cmd := exec.Command(cmdExe)
-			cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: terminalCmdLine(cmdExe, cmdPath, args)}
+			setRawCmdLine(cmd, cmdExe, cmdPath, args)
 			if code, startErr := runCmd(cmd, childEnv); !startErr {
 				return code
 			}

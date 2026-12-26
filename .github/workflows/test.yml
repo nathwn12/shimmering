@@ -17,4 +17,4 @@ jobs:
           go-version: '1.27'
       - run: npm test
       - if: runner.os == 'Windows'
-        run: npm run check:mcp
+        run: npm run sync:mcp && npm run check:mcp
