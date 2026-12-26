@@ -7,14 +7,7 @@
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
     <a href="#packages"><img src="https://img.shields.io/badge/MCP-stdio%20JSON--RPC-2b3137" alt="MCP stdio JSON-RPC" /></a>
   </p>
-  <p>
-    <a href="#quick-start">Quick Start</a> •
-    <a href="#packages">Packages</a> •
-    <a href="#pin-mode">Pin / Bare</a> •
-    <a href="#never-breaks-fallback">Never-Breaks</a> •
-    <a href="#deploy">Deploy</a> •
-    <a href="#verify">Verify</a>
-  </p>
+  <p><a href="#quick-start">Quick Start</a> • <a href="#packages">Packages</a> • <a href="#pin-mode">Pin / Bare</a> • <a href="#never-breaks-fallback">Never-Breaks</a> • <a href="#deploy">Deploy</a> • <a href="#verify">Verify</a></p>
 </div>
 
 Upstreams drift, client configs diverge, registries go down at launch. Shimmering holds one small, reviewed launcher per tool, so a single edit changes the version every install follows — and when latest cannot be reached, the newest good local install runs anyway.
