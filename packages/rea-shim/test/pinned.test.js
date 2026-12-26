@@ -16,6 +16,9 @@ const ENVDUMP_DIR = path.join(FIXTURES, 'envdump');
 const TIMEOUT_MS = 20000;
 const WARM = /rea-shim: pinned: rea-agents@([^\s(]+) \(update check skipped\)/;
 const COLD = 'rea-shim: pinned: no cached rea-agents; retrying once with npm_config_offline=true (no download)';
+const COLD_PINNED = 'rea-shim: pinned: rea-agents@latest (installed on first use; update check skipped)';
+const BARE = 'rea-shim: bare: rea-agents@latest (registry checked at launch)';
+const CONFLICT = 'rea-shim: conflicting mode tokens: pin and bare\n';
 const INITIALIZE = JSON.stringify({
   jsonrpc: '2.0',
   id: 1,
@@ -179,6 +182,7 @@ test('without a local install pinned mode retries npx exactly once, offline', (t
   assert.equal(run.result.status, 0, run.result.stderr);
   assert.equal(fs.existsSync(run.marker), false, 'the tripwire npx must not be reached before the envdump npx');
   assert.ok(run.result.stderr.includes(COLD), 'the cold path must be logged verbatim: ' + run.result.stderr);
+  assert.ok(run.result.stderr.includes(COLD_PINNED), 'the cold path must log the pinned line: ' + run.result.stderr);
   assert.equal(fs.existsSync(envPath), true, 'the fallback child must be the npx stand-in');
   const observed = JSON.parse(fs.readFileSync(envPath, 'utf8'));
   assert.equal(observed.offline, 'true', 'the single npx retry must run with npm_config_offline=true');
@@ -239,8 +243,8 @@ test('@pin keeps the informational flags behaviourally unchanged', (t) => {
   assert.deepEqual(fs.readdirSync(home), [], 'doctor must not create an install root');
 });
 
-test('only the exact @pin token switches modes', (t) => {
-  for (const args of [['--tag=@pin'], ['@PIN'], ['@pin '], ['pin']]) {
+test('only the exact mode tokens switch modes', (t) => {
+  for (const args of [['--tag=@pin'], ['@PIN'], ['@pin '], ['--pin'], ['pinner'], ['x@pin'], ['BARE']]) {
     const result = spawnSync(process.execPath, [BIN].concat(args), {
       cwd: PACKAGE_DIR, encoding: 'utf8', timeout: TIMEOUT_MS,
       env: Object.assign({}, process.env, { PATH: TRIPWIRE_DIR }),
@@ -248,6 +252,57 @@ test('only the exact @pin token switches modes', (t) => {
     assert.equal(result.status, 2, args.join(' ') + ' must stay an unknown argument');
     assert.match(result.stderr, /usage: rea-shim/);
     assert.equal(result.stdout, '');
+  }
+});
+
+test('the pin word is the same soft lock as @pin and is always stripped', (t) => {
+  const cache = temporary(t, 'rea-shim-cache-');
+  fabricate(path.join(cache, '_npx', 'abc123'), '1.4.0');
+  for (const args of [['pin'], ['pin', 'mcp'], ['mcp', 'pin'], ['--mcp', 'pin'], ['pin', 'pin'], ['pin', '@pin']]) {
+    const run = runBin(t, args, { REA_SHIM_NPX_CACHE: cache, PATH: TRIPWIRE_DIR });
+    assert.equal(run.result.status, 0, args.join(' ') + ' -> ' + run.result.stderr);
+    assertNoNpx(run);
+    assert.match(run.result.stderr, WARM);
+    assert.deepEqual(
+      run.result.stderr.trim().split(/\r?\n/),
+      ['rea-shim: pinned: rea-agents@1.4.0 (update check skipped)'],
+      args.join(' ') + ' must write exactly one stderr line',
+    );
+    assert.deepEqual(run.argv(), ['mcp'], args.join(' ') + ' must hand the child only mcp');
+    assert.equal(run.result.stdout.includes('pin'), false, args.join(' ') + ' leaked pin to stdout');
+    for (const frame of run.dump()) assert.equal(JSON.parse(frame).jsonrpc, '2.0');
+  }
+});
+
+test('the bare word checks the registry through npx and logs the bare line', (t) => {
+  for (const args of [['bare'], ['bare', 'mcp'], ['mcp', 'bare'], ['--mcp', 'bare'], ['bare', 'bare']]) {
+    const envPath = path.join(temporary(t, 'rea-shim-envdump-'), 'env.json');
+    const run = runBin(t, args, {
+      PATH: paths([ENVDUMP_DIR, TRIPWIRE_DIR]),
+      STUB_ENV_DUMP: path.join(ENVDUMP_DIR, 'dump-env.js'),
+      STUB_ENV_PATH: envPath,
+    });
+    assert.equal(run.result.status, 0, args.join(' ') + ' -> ' + run.result.stderr);
+    assert.ok(run.result.stderr.includes(BARE), args.join(' ') + ' must log the bare line: ' + run.result.stderr);
+    assert.equal(fs.existsSync(envPath), true, args.join(' ') + ' must reach npx');
+    const observed = JSON.parse(fs.readFileSync(envPath, 'utf8'));
+    assert.equal(observed.offline, null, 'bare mode must not force npm offline');
+    assert.deepEqual(observed.args, ['-y', 'rea-agents@latest', 'mcp']);
+    assert.deepEqual(run.argv(), ['-y', 'rea-agents@latest', 'mcp'], args.join(' ') + ' must never reach the child');
+    assert.equal(run.result.stdout.includes('bare'), false, args.join(' ') + ' leaked bare to stdout');
+    assert.deepEqual(run.dump().map((line) => JSON.parse(line).method), ['initialize']);
+  }
+});
+
+test('pin and bare together is a hard conflict', (t) => {
+  for (const args of [['pin', 'bare'], ['bare', 'pin'], ['@pin', 'bare'], ['mcp', 'pin', 'bare'], ['--help', 'pin', 'bare']]) {
+    const result = spawnSync(process.execPath, [BIN].concat(args), {
+      cwd: PACKAGE_DIR, encoding: 'utf8', timeout: TIMEOUT_MS,
+      env: Object.assign({}, process.env, { PATH: TRIPWIRE_DIR }),
+    });
+    assert.equal(result.status, 1, args.join(' ') + ' must exit 1');
+    assert.equal(result.stderr, CONFLICT, args.join(' ') + ' stderr must be the exact conflict line');
+    assert.equal(result.stdout, '', args.join(' ') + ' must not write to stdout');
   }
 });
 
@@ -263,5 +318,28 @@ test('bare mode still resolves rea-agents@latest through npx', (t) => {
   assert.equal(observed.offline, null, 'bare mode must not force npm offline');
   assert.deepEqual(observed.args, ['-y', 'rea-agents@latest', 'mcp']);
   assert.doesNotMatch(run.result.stderr, /pinned:/, 'bare mode must not mention pinned mode');
+  assert.ok(run.result.stderr.includes(BARE), 'the default mode must log the bare line: ' + run.result.stderr);
   assert.deepEqual(run.dump().map((line) => JSON.parse(line).method), ['initialize']);
+});
+
+test('pin and bare words keep the informational flags silent and read-only', (t) => {
+  const home = temporary(t, 'rea-shim-home-');
+  const env = { REA_SHIM_HOME: home, PATH: TRIPWIRE_DIR };
+  for (const word of ['pin', 'bare']) {
+    for (const flag of ['--help', '-h']) {
+      const result = spawnSync(process.execPath, [BIN, flag, word], { cwd: PACKAGE_DIR, encoding: 'utf8', env });
+      assert.equal(result.status, 0, flag + ' ' + word + ' must exit 0: ' + result.stderr);
+      assert.match(result.stdout, /usage: rea-shim/);
+      assert.equal(result.stderr, '', flag + ' ' + word + ' must not write to stderr');
+    }
+    const version = spawnSync(process.execPath, [BIN, '--version', word], { cwd: PACKAGE_DIR, encoding: 'utf8', env });
+    assert.equal(version.status, 0, version.stderr);
+    assert.equal(version.stdout.trim(), require('../package.json').version);
+    assert.equal(version.stderr, '', '--version ' + word + ' must not write to stderr');
+    const doctor = spawnSync(process.execPath, [BIN, '--doctor', word], { cwd: PACKAGE_DIR, encoding: 'utf8', env });
+    assert.equal(doctor.status, 0, doctor.stderr);
+    assert.ok(doctor.stdout.includes('npx -y rea-agents@latest mcp'), doctor.stdout);
+    assert.equal(doctor.stderr, '', 'doctor must stay silent on stderr');
+  }
+  assert.deepEqual(fs.readdirSync(home), [], 'informational flags must not create an install root');
 });

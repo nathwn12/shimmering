@@ -11,6 +11,8 @@ const NAME = 'rea-shim';
 const UPSTREAM = 'rea-agents';
 const SPEC = UPSTREAM + '@latest';
 const PIN_TOKEN = '@pin';
+const PIN_WORD = 'pin';
+const BARE_WORD = 'bare';
 const CACHE_ENV = 'REA_SHIM_NPX_CACHE';
 
 function log(message) {
@@ -19,12 +21,13 @@ function log(message) {
 
 function usage(exitCode, stream) {
   const text = [
-    'usage: ' + NAME + ' [--doctor | --version | --help]',
+    'usage: ' + NAME + ' [pin | bare] [--doctor | --version | --help]',
     '',
-    '  (no args)   resolve ' + SPEC + ' with npx and serve upstream MCP over stdio',
+    '  (no args)   bare mode: resolve ' + SPEC + ' with npx and serve upstream MCP over stdio',
     '  --mcp       accepted alias for the no-argument stdio entry',
-    '  ' + PIN_TOKEN + '        anywhere in the argument list: run the highest locally',
-    '              installed ' + UPSTREAM + ' instead, with no update check and no network',
+    '  ' + BARE_WORD + '        the default: check the registry, install and run the latest ' + UPSTREAM,
+    '  ' + PIN_WORD + ', ' + PIN_TOKEN + '   soft lock: run the highest locally installed ' + UPSTREAM + ' with',
+    '              no update check and no network; anywhere in the argument list',
     '  --doctor    print a read-only diagnostic report and exit 0',
     '  --version   print the shim version',
     '  --help, -h  print this usage',
@@ -42,17 +45,22 @@ function childDescriptor(env = process.env) {
   return { command: 'npx', args: ['-y', SPEC, 'mcp'] };
 }
 
-function stripPin(args) {
+function stripModes(args) {
   let pinned = false;
+  let bare = false;
   const kept = [];
   for (const arg of args) {
-    if (arg === PIN_TOKEN) {
+    if (arg === PIN_TOKEN || arg === PIN_WORD) {
       pinned = true;
+      continue;
+    }
+    if (arg === BARE_WORD) {
+      bare = true;
       continue;
     }
     kept.push(arg);
   }
-  return { pinned, args: kept };
+  return { pinned, bare, args: kept };
 }
 
 function parseVersion(text) {
@@ -275,6 +283,7 @@ function pinnedDescriptor(env = process.env) {
   const found = resolvePinned(env);
   if (!found) {
     log('pinned: no cached ' + UPSTREAM + '; retrying once with npm_config_offline=true (no download)');
+    log('pinned: ' + UPSTREAM + '@latest (installed on first use; update check skipped)');
     const descriptor = childDescriptor(env);
     return { command: descriptor.command, args: descriptor.args, env: { ...env, npm_config_offline: 'true' } };
   }
@@ -282,8 +291,18 @@ function pinnedDescriptor(env = process.env) {
   return { command: process.execPath, args: [found.binPath, 'mcp'], quiet: true };
 }
 
+function bareDescriptor(env = process.env) {
+  log('bare: ' + SPEC + ' (registry checked at launch)');
+  return childDescriptor(env);
+}
+
 function main() {
-  const { pinned, args } = stripPin(process.argv.slice(2));
+  const { pinned, bare, args } = stripModes(process.argv.slice(2));
+  if (pinned && bare) {
+    log('conflicting mode tokens: pin and bare');
+    process.exitCode = 1;
+    return;
+  }
   if (args.includes('--help') || args.includes('-h')) {
     if (args.length !== 1) return usage(2, process.stderr);
     return usage(0, process.stdout);
@@ -298,12 +317,9 @@ function main() {
     fs.writeSync(1, doctorText());
     return;
   }
-  if (args.includes('--mcp') || (pinned && args.includes('mcp'))) {
-    if (args.length !== 1) return usage(2, process.stderr);
-    return runServer(pinned ? pinnedDescriptor() : childDescriptor());
-  }
-  if (args.length > 0) return usage(2, process.stderr);
-  return runServer(pinned ? pinnedDescriptor() : childDescriptor());
+  const entry = args.length === 0 || (args.length === 1 && (args[0] === 'mcp' || args[0] === '--mcp'));
+  if (!entry) return usage(2, process.stderr);
+  return runServer(pinned ? pinnedDescriptor() : bareDescriptor());
 }
 
 if (require.main === module) main();

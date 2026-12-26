@@ -67,10 +67,25 @@ function ensure(name, root, version) {
   return dest;
 }
 
+// `pin` (alias `@pin`) is a soft lock: no registry request, highest installed
+// version. `bare` is the default: resolve registry latest on every launch.
+function mode(argv) {
+  let pinned = false;
+  let bare = false;
+  const args = [];
+  for (const token of argv) {
+    if (token === PIN || token === 'pin') pinned = true;
+    else if (token === 'bare') bare = true;
+    else args.push(token);
+  }
+  if (pinned && bare) {
+    throw Error(`${path.parse(process.argv[1] || '').name}: conflicting mode tokens: pin and bare`);
+  }
+  return { pinned, args };
+}
+
 module.exports = async function launch(name) {
-  const argv = process.argv.slice(2);
-  const pinned = argv.includes(PIN);
-  const args = pinned ? argv.filter(token => token !== PIN) : argv;
+  const { pinned, args } = mode(process.argv.slice(2));
   const root = path.join(storeRoot(), name);
   const cached = pinned ? installed(root) : null;
   const version = cached || await latest(name);
@@ -78,6 +93,7 @@ module.exports = async function launch(name) {
   if (pinned) console.error(cached
     ? `pinned: ${name}@${version} (update check skipped)`
     : `pinned: ${name}@${version} (installed on first use; update check skipped)`);
+  else console.error(`bare: ${name}@${version} (registry checked)`);
   const child = spawn(process.execPath, [entry(dir, name, version), ...args], { stdio: 'inherit', windowsHide: true });
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => child.kill(signal));
   child.on('error', err => { console.error(err.message); process.exitCode = 1; });

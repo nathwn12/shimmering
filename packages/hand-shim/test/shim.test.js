@@ -16,6 +16,7 @@ const OFFLINE = path.join(FIXTURES, 'offline.js');
 const NAME = 'hand-mcp';
 const TIMEOUT_MS = 30000;
 const RESOLVED = (version) => new RegExp('pinned: ' + NAME + '@' + version.replace(/\./g, '\\.') + ' ');
+const BARE = (version) => new RegExp('bare: ' + NAME + '@' + version.replace(/\./g, '\\.') + ' \\(registry checked\\)');
 
 function temporary(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -105,7 +106,59 @@ test('bare mode still resolves latest and installs it', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, JSON.stringify(['--flag', 'hello']) + '\n');
   assert.deepEqual(result.installs, [NAME + '@9.9.9']);
+  assert.match(result.stderr, BARE('9.9.9'));
   assert.doesNotMatch(result.stderr, /pinned:/);
+});
+
+test('word pin is pinned mode: highest installed, no network, token stripped', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['1.2.3', '1.9.9', '1.10.0']);
+  const result = run(t, entry, ['--flag', 'hello', 'pin'], { root });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['--flag', 'hello']) + '\n');
+  assert.match(result.stderr, RESOLVED('1.10.0'));
+  assert.match(result.stderr, /\(update check skipped\)/);
+  assert.deepEqual(result.installs, [], 'a warm pin must not run npm');
+});
+
+test('repeated pin tokens are tolerated and every mode token is stripped', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['1.2.3']);
+  const result = run(t, entry, ['a', 'pin', '@pin', 'pin', 'b'], { root });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['a', 'b']) + '\n');
+  assert.match(result.stderr, RESOLVED('1.2.3'));
+});
+
+test('word bare checks the registry even when a version is already installed', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['1.2.3']);
+  const result = run(t, entry, ['bare', '--flag', 'hello'], { root, fetchMode: 'meta' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(['--flag', 'hello']) + '\n', 'bare is stripped');
+  assert.deepEqual(result.installs, [NAME + '@9.9.9']);
+  assert.match(result.stderr, BARE('9.9.9'));
+  assert.doesNotMatch(result.stderr, /pinned:/);
+});
+
+test('pin and bare together fail with a conflict error and run nothing', (t) => {
+  const { entry } = deploy(t);
+  const root = store(t, ['1.2.3']);
+  const result = run(t, entry, ['pin', 'bare'], { root });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'hand-shim: conflicting mode tokens: pin and bare\n');
+  assert.deepEqual(result.installs, []);
+});
+
+test('near-miss mode tokens are forwarded untouched', (t) => {
+  const { entry } = deploy(t);
+  const root = temporary(t, 'shim-near-');
+  const args = ['--pin', 'pinner', '@PIN', 'x@pin', 'bare '];
+  const result = run(t, entry, args, { root, fetchMode: 'meta' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, JSON.stringify(args) + '\n');
+  assert.match(result.stderr, BARE('9.9.9'));
 });
 
 test('a token that merely contains @pin is not pinned mode', (t) => {

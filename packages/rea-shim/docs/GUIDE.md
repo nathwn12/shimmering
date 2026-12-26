@@ -2,9 +2,18 @@
 
 ## One command
 
-`npx -y rea-shim@0.6.0`
+`npx -y rea-shim@0.6.1`
 
-With no argument the launcher resolves the latest upstream with npx and hands stdio to it. `--mcp` is an alias for the same path, and a literal `@pin` token anywhere in the argument list switches to pinned mode (see [Pinned mode](#pinned-mode)). `--version` prints the shim version, `--help` prints the short usage, and `--doctor` prints a read-only diagnostic.
+With no argument the launcher runs in bare mode: it resolves the latest upstream with npx and hands stdio to it. `--mcp` is an alias for the same path. The mode words `pin` and `bare` (and the legacy alias `@pin`) are accepted anywhere in the argument list and stripped before the child (see [Modes](#modes) and [Pinned mode](#pinned-mode)). `--version` prints the shim version, `--help` prints the short usage, and `--doctor` prints a read-only diagnostic.
+
+## Modes
+
+Mode tokens are exact, case-sensitive, and stripped from argv before the child process. Repeats are idempotent (`pin pin`); `pin` with `bare` is a hard error: exit 1, stderr `rea-shim: conflicting mode tokens: pin and bare`. Prefix and suffix forms (`--pin`, `@PIN`, `x@pin`, `pinner`) are not mode tokens and stay unknown arguments.
+
+| Token | Mode | Behaviour | Stderr |
+| --- | --- | --- | --- |
+| `bare` (default) | bare | Check the registry, install latest, run latest, always. | `rea-shim: bare: rea-agents@latest (registry checked at launch)` |
+| `pin`, `@pin` | pin | Soft lock: pause the update checker, run the highest version already installed. | `rea-shim: pinned: rea-agents@<version> (update check skipped)` |
 
 ## What it does
 
@@ -16,7 +25,7 @@ With no argument the launcher resolves the latest upstream with npx and hands st
 
 The shim is not a second MCP server. It is a latest-version resolver and a start diagnostic in front of the same upstream command you can run directly. What differs:
 
-| Question | Direct: `npx -y rea-agents@latest mcp` in each client config | `rea-shim@0.6.0` |
+| Question | Direct: `npx -y rea-agents@latest mcp` in each client config | `rea-shim@0.6.1` |
 | --- | --- | --- |
 | Upstream version | Whatever each client config says. Configs drift apart. | `rea-agents@latest` for every install, resolved at launch. |
 | Moving upstream | Edit every client config by hand. | Nothing to edit; npm `latest` moves and the next launch follows it. |
@@ -57,10 +66,10 @@ The shim resolves the latest upstream with npx when the command runs; it ships n
 
 ## Pinned mode
 
-Pass the literal token `@pin` anywhere in the argument list to stop resolving latest:
+Pass `pin` or its alias `@pin` anywhere in the argument list to stop resolving latest:
 
 ```sh
-npx -y rea-shim@0.6.0 @pin
+npx -y rea-shim@0.6.1 pin
 ```
 
 Pinned mode makes no network request. It looks for an already installed `rea-agents` under, in order:
@@ -69,7 +78,7 @@ Pinned mode makes no network request. It looks for an already installed `rea-age
 2. `%LOCALAPPDATA%\npm-cache\_npx` (the `_npx` root itself or a parent holding it),
 3. the root reported by `npm config get cache`, a local command with no network access, run only when the earlier roots find nothing.
 
-Each `_npx/*/node_modules/rea-agents/package.json` is parsed; entries named `rea-agents` with a valid version and an existing `bin` file are candidates. The highest version wins by strict semver precedence: major, minor and patch compared numerically (`1.10.0` beats `1.9.9`), and only when those tie are the prerelease identifiers compared (numeric identifiers numerically, alphanumeric ones lexically, a shorter identifier set losing to its longer extension, and a version without a prerelease ranking above one with it) — so `2.0.0-rc.1` beats `1.10.0`. The chosen install is run directly as `node <bin> mcp` with no npx and no `@pin` in the child arguments, and one stderr line names it:
+Each `_npx/*/node_modules/rea-agents/package.json` is parsed; entries named `rea-agents` with a valid version and an existing `bin` file are candidates. The highest version wins by strict semver precedence: major, minor and patch compared numerically (`1.10.0` beats `1.9.9`), and only when those tie are the prerelease identifiers compared (numeric identifiers numerically, alphanumeric ones lexically, a shorter identifier set losing to its longer extension, and a version without a prerelease ranking above one with it) — so `2.0.0-rc.1` beats `1.10.0`. The chosen install is run directly as `node <bin> mcp` with no npx and no mode token in the child arguments, and one stderr line names it:
 
 ```text
 rea-shim: pinned: rea-agents@<version> (update check skipped)
@@ -79,9 +88,10 @@ If nothing is installed locally, the launcher retries the normal npx path exactl
 
 ```text
 rea-shim: pinned: no cached rea-agents; retrying once with npm_config_offline=true (no download)
+rea-shim: pinned: rea-agents@latest (installed on first use; update check skipped)
 ```
 
-`@pin` is stripped and never reaches the child. `--help`, `-h`, `--version` and `--doctor` behave as before and simply ignore it; `--doctor` still reports the npx child and adds one read-only line describing pinned mode.
+`pin` and `@pin` are stripped and never reach the child. `--help`, `-h`, `--version` and `--doctor` behave as before and simply ignore them; `--doctor` still reports the npx child and adds one read-only line describing pinned mode.
 
 ## Multi-client configs
 
@@ -96,7 +106,7 @@ Project `.mcp.json`, or `~/.claude.json`:
   "mcpServers": {
     "rea": {
       "command": "npx",
-      "args": ["-y", "rea-shim@0.6.0"]
+      "args": ["-y", "rea-shim@0.6.1"]
     }
   }
 }
@@ -111,7 +121,7 @@ Project `.mcp.json`, or `~/.claude.json`:
   "mcpServers": {
     "rea": {
       "command": "npx",
-      "args": ["-y", "rea-shim@0.6.0"]
+      "args": ["-y", "rea-shim@0.6.1"]
     }
   }
 }
@@ -126,7 +136,7 @@ Project `.mcp.json`, or `~/.claude.json`:
   "mcpServers": {
     "rea": {
       "command": "npx",
-      "args": ["-y", "rea-shim@0.6.0"]
+      "args": ["-y", "rea-shim@0.6.1"]
     }
   }
 }
@@ -142,13 +152,13 @@ Project `.mcp.json`, or `~/.claude.json`:
     "rea": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "rea-shim@0.6.0"]
+      "args": ["-y", "rea-shim@0.6.1"]
     }
   }
 }
 ```
 
-Windows note: a GUI client that cannot resolve `npx.cmd` needs the `cmd` wrapper. Use `"command": "cmd"` with `"args": ["/c", "npx", "-y", "rea-shim@0.6.0"]` (VS Code keeps `"type": "stdio"`).
+Windows note: a GUI client that cannot resolve `npx.cmd` needs the `cmd` wrapper. Use `"command": "cmd"` with `"args": ["/c", "npx", "-y", "rea-shim@0.6.1"]` (VS Code keeps `"type": "stdio"`).
 
 ## First investigation, worked example
 
@@ -166,7 +176,7 @@ For a .NET assembly, use the managed inspectors (`inspect_managed_artifact`, the
 
 ## Diagnostics
 
-`npx -y rea-shim@0.6.0 --doctor` prints the Node version, the latest upstream, the exact child command and the transport contract. It is read-only: it creates no directory and downloads nothing.
+`npx -y rea-shim@0.6.1 --doctor` prints the Node version, the latest upstream, the exact child command and the transport contract. It is read-only: it creates no directory and downloads nothing.
 
 The report includes:
 

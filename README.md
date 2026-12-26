@@ -70,7 +70,7 @@ node donsetch-shim.cjs mcp --supervised
 One-line MCP launcher for [morluto/rea](https://github.com/morluto/rea). No upstream code, no install hook, no runtime dependency.
 
 ```
-npx -y rea-shim@0.6.0
+npx -y rea-shim@0.6.1
 ```
 
 - Resolves `rea-agents@latest` with npx at launch, so every run uses the newest published upstream.
@@ -79,16 +79,21 @@ npx -y rea-shim@0.6.0
 
 ## Pin Mode
 
-Bare means latest. A trailing `@pin` in the arguments turns the update check off.
+Bare means latest. Two mode words control the update check: `pin` is a soft lock (pause the update checker, run the highest version already installed); `bare` is the default (check the registry, install latest, run latest, every time). The legacy `@pin` is an alias of `pin`.
 
 | Invocation | Behaviour |
 | --- | --- |
-| `hand mcp` | Resolve npm latest, install if missing, run it. |
-| `hand mcp @pin` | Use the highest version already installed. No network. |
-| `rea-shim @pin` | Use the newest `rea-agents` already cached locally. No download. |
+| `donsetch-shim mcp` | Bare (default): resolve npm latest, install if missing, run it. |
+| `donsetch-shim mcp bare` | Bare, spelled out: same as above. |
+| `donsetch-shim mcp pin` | Pin: use the highest version already installed. No network. |
+| `donsetch-shim mcp @pin` | Legacy alias of `pin`: same behaviour. |
+| `hand mcp pin`, `hand mcp bare` | Same pairing for `hand-mcp`. |
+| `rea-shim pin` | Use the newest `rea-agents` already cached locally. No download. |
+| `rea-shim bare` | Bare, spelled out: resolve `rea-agents@latest` with npx every launch. |
+| `rea-shim @pin` | Legacy alias of `pin`: same behaviour. |
 | `muse --version @pin` | Strip the token, run the installed binary with auto-update disabled. |
 
-`@pin` is stripped before the child process. Nothing upstream ever sees it, and cold start still works: pin mode with an empty store installs once, then says so on stderr.
+Mode tokens are exact and case-sensitive: `pin`, `bare`, `@pin`. `--pin`, `x@pin` and `@PIN` are not tokens; they pass through untouched and stay unsupported. Tokens are stripped before the child process, so nothing upstream ever sees them. Repeats are fine (`pin pin`). `pin` together with `bare` is a conflict: exit 1, `<prefix>: conflicting mode tokens: pin and bare` on stderr. Cold start still works: `pin` with an empty store installs once, then says so on stderr. The npm shims name the mode and version on stderr behind their own prefix: `pinned: <pkg>@<version> (update check skipped)` for pin, `bare: <pkg>@<version> (registry checked)` for bare.
 
 ## Deploy
 

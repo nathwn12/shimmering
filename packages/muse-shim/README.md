@@ -108,6 +108,7 @@ muse-fast: pinned: muse@1.5.5-R11585.1 (update check skipped)
 
 - **Exactly one stderr line**, naming the chosen version: from `.muse-version` in the install dir, else the numerically highest `muse-bin-<ver>.exe` present, else `unknown`. stdout is never written on the run path.
 - **Exact token only:** `--pin`, `--tag=@pin`, `x@pin` and `@PIN` do not match.
+- **No word form, by design:** muse's first positional argument is a free-form prompt, so a bare `pin` word would be read as a prompt; `@pin` is the only pinned spelling for muse.
 - **Env delta, exactly three vars:** `MUSE_NO_AUTO_UPDATE=1`, `MUSE_SYNC_UPDATE=0`, `MUSE_INTERNAL_UPDATE=0`, set on the shim's own env so both branches inherit them.
 - **Routes through the original launcher by design:** all three keys are in the fast-path env guard (`bailEnvKeys`), so pinned mode bails to the launcher chain, which honours them and skips its own update check. That is the contract, not a bug; no guard is weakened and bare mode is unchanged.
 - **Nothing installed:** still says what happened on stderr (version `unknown`) and fails no worse than the chain already does.

@@ -64,17 +64,28 @@ npx -y rea-shim@latest
 
 One command starts the server: `npx -y rea-shim@latest`.
 
-With no argument the launcher resolves `rea-agents@latest` with npx and serves it as a stdio JSON-RPC server. `--mcp` is accepted as an alias for the same entry, and `@pin` switches to a network-free pinned mode (see below). `--doctor` prints a read-only diagnostic; `--version` and `--help` print the version and usage.
+With no argument the launcher runs in bare mode: it resolves `rea-agents@latest` with npx and serves it as a stdio JSON-RPC server. `--mcp` is accepted as an alias for the same entry. `--doctor` prints a read-only diagnostic; `--version` and `--help` print the version and usage.
+
+### Modes
+
+Mode words are exact, case-sensitive tokens accepted anywhere in the argument list and stripped before the child. Repeats are fine (`pin pin`); `pin` with `bare` is a hard error: exit 1, stderr `rea-shim: conflicting mode tokens: pin and bare`.
+
+| Token | Mode | Behaviour | Stderr |
+| --- | --- | --- | --- |
+| `bare` (default) | bare | Check the registry, install latest, run latest, always. | `rea-shim: bare: rea-agents@latest (registry checked at launch)` |
+| `pin`, `@pin` | pin | Soft lock: pause the update checker, run the highest version already installed. | `rea-shim: pinned: rea-agents@<version> (update check skipped)` |
+
+Prefix and suffix forms (`--pin`, `@PIN`, `x@pin`, `pinner`) are not mode tokens and stay unknown arguments.
 
 ### Pinned mode: no update check, no network
 
-Add the literal token `@pin` anywhere in the argument list:
+Add `pin` or its alias `@pin` anywhere in the argument list:
 
 ```sh
-npx -y rea-shim@latest @pin
+npx -y rea-shim@latest pin
 ```
 
-Without `@pin` the launcher resolves `rea-agents@latest` with npx every launch. With `@pin` it makes no network request: it finds the highest `rea-agents` already installed in the local npx cache, runs `node <that install> mcp` directly, and writes one stderr line naming the version:
+Without a pin token the launcher resolves `rea-agents@latest` with npx every launch. With `pin` or `@pin` it makes no network request: it finds the highest `rea-agents` already installed in the local npx cache, runs `node <that install> mcp` directly, and writes one stderr line naming the version:
 
 ```text
 rea-shim: pinned: rea-agents@<version> (update check skipped)
@@ -84,9 +95,10 @@ The cache search order is `REA_SHIM_NPX_CACHE` (delimiter-separated roots, a tes
 
 ```text
 rea-shim: pinned: no cached rea-agents; retrying once with npm_config_offline=true (no download)
+rea-shim: pinned: rea-agents@latest (installed on first use; update check skipped)
 ```
 
-`@pin` is stripped and never reaches the child. `--help`, `--version` and `--doctor` ignore it; `--doctor` reports the npx child and adds one read-only line describing pinned mode.
+`pin` and `@pin` are stripped and never reach the child. `--help`, `--version` and `--doctor` ignore them; `--doctor` reports the npx child and adds one read-only line describing pinned mode.
 
 The shim has no config file and no settings key. The upstream spec and the child command are constants in `bin/rea-shim.js`. See the [guide](https://github.com/nathwn12/shimmering/blob/main/packages/rea-shim/docs/GUIDE.md) for more.
 
