@@ -9,7 +9,7 @@
 
 ### Changed
 
-- Pruned prose comments in test fixtures (9 across three fixture files); the launcher itself is untouched and still zero-dependency with the `rea-agents@7.1.0` pin unchanged. Keywords refreshed (`stdio` dropped, `cli` added; 12 kept). No runtime behaviour changed.
+- Pruned prose comments in test fixtures (9 across three fixture files); the launcher itself is untouched and still zero-dependency; resolution is `rea-agents@latest` in bare mode (no version pin), with pin mode running the highest installed copy. Keywords refreshed (`stdio` dropped, `cli` added; 12 kept). No runtime behaviour changed.
 
 ## [0.5.7] - 2026-12-17
 

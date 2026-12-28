@@ -121,6 +121,8 @@ The repository is not a runtime location. Copy source outward:
 | Donsetch | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` + its `donsetch-launch.cjs` entry |
 | REA | Bun global `rea-shim`, from a tarball kept under `<artifacts-dir>/rea-shim/` |
 
+`sync:mcp` copies only the two shims and their `mcp-latest.cjs` helper; the `hand-launch.cjs` / `donsetch-launch.cjs` spawn wrappers are deployed-side entries in `_shared`, not source files, and sync leaves them untouched.
+
 ```powershell
 npm run sync:mcp     # copy both OpenCode shims and their helper into _shared
 npm run check:mcp    # compare installed bytes against source, no writes
