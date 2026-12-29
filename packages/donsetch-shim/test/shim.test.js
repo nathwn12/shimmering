@@ -121,15 +121,15 @@ test('repeated pin tokens are tolerated and every mode token is stripped', (t) =
   assert.match(result.stderr, RESOLVED('1.2.3'));
 });
 
-test('word bare checks the registry even when a version is already installed', (t) => {
+test('word bare freezes to the installed copy: no registry check, no install', (t) => {
   const { entry } = deploy(t);
   const root = store(t, ['1.2.3']);
   const result = run(t, entry, ['bare', '--flag', 'hello'], { root, fetchMode: 'meta' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, JSON.stringify(['--flag', 'hello']) + '\n', 'bare is stripped');
-  assert.deepEqual(result.installs, [NAME + '@9.9.9']);
-  assert.match(result.stderr, BARE('9.9.9'));
-  assert.doesNotMatch(result.stderr, /pinned:/);
+  assert.deepEqual(result.installs, [], 'bare must not install');
+  assert.match(result.stderr, /bare: donsetch@1\.2\.3 \(installed; update check skipped\)/);
+  assert.doesNotMatch(result.stderr, /registry checked/);
 });
 
 test('pin and bare together fail with a conflict error and run nothing', (t) => {
