@@ -1,3 +1,0 @@
-#!/bin/sh
-: > "$TRIPWIRE_MARKER"
-exit 1

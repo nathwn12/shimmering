@@ -41,27 +41,6 @@ function installedVersions(root) {
   } catch { return []; }
 }
 
-function newestReaCache() {
-  const roots = [];
-  if (process.env.LOCALAPPDATA) roots.push(path.join(process.env.LOCALAPPDATA, 'npm-cache'));
-  roots.push(path.join(os.homedir(), '.npm'));
-  let best = null;
-  for (const root of roots) {
-    for (const base of [root, path.join(root, '_npx')]) {
-      let entries;
-      try { entries = fs.readdirSync(base, { withFileTypes: true }); } catch { continue; }
-      for (const e of entries) {
-        if (!e.isDirectory()) continue;
-        try {
-          const m = JSON.parse(fs.readFileSync(path.join(base, e.name, 'node_modules', 'rea-agents', 'package.json'), 'utf8'));
-          if (m.name === 'rea-agents' && /^\d+\.\d+\.\d+/.test(m.version) && (!best || m.version > best)) best = m.version;
-        } catch { /* not a rea install */ }
-      }
-    }
-  }
-  return best;
-}
-
 console.log('shimmering doctor (read-only)');
 line(true, 'node', process.version + ' at ' + process.execPath);
 const npm = versionOf('npm', ['--version']);
@@ -95,9 +74,6 @@ if (museDir && fs.existsSync(museDir)) {
 } else {
   line(false, 'muse official chain', museDir ? 'not found at ' + museDir : 'LOCALAPPDATA unset and no exe-relative install detected');
 }
-
-const rea = newestReaCache();
-line(Boolean(rea), 'rea-agents cache (pin candidate)', rea ? 'rea-agents@' + rea : 'none cached — bare mode resolves rea-agents@latest via npx');
 
 console.log(failures ? `doctor: ${failures} item(s) need attention` : 'doctor: all detected items present');
 process.exitCode = failures ? 1 : 0;
