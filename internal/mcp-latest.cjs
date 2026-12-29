@@ -96,8 +96,11 @@ function ensure(name, root, version) {
     entry(stage, name, version);
     try { fs.renameSync(stage, dest); }
     catch {
-      // A corrupt/partial install (or a racing winner) already occupies
-      // dest; the staged copy is validated, so replace it wholesale.
+      // A racing winner may have installed dest while we worked: never
+      // delete a valid install — discard our stage (finally) and keep it.
+      if (validInstall(dest, name, version)) return dest;
+      // A corrupt/partial install already occupies dest; the staged
+      // copy is validated, so replace it wholesale.
       fs.rmSync(dest, { recursive: true, force: true });
       fs.renameSync(stage, dest);
     }
@@ -171,3 +174,5 @@ module.exports = async function launch(name) {
 module.exports.storeRoot = storeRoot;
 module.exports.installed = installed;
 module.exports.compare = compare;
+module.exports.entry = entry;
+module.exports.validInstall = validInstall;
