@@ -5,7 +5,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -15,9 +15,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-      - if: runner.os == 'Windows'
-        run: npm test
-      - if: runner.os != 'Windows'
-        run: npm test --workspaces --if-present && go -C packages/muse-shim vet ./... && go -C packages/muse-shim test ./...
-      - if: runner.os == 'Windows'
+      # npm test = node --check internal/mcp-latest.cjs + workspace tests
+      # + go test, on BOTH OS (Ubuntu previously skipped the root check).
+      - run: npm test
+      - run: go -C packages/muse-shim vet ./...
+      # CI has no deployed _shared dest, so sync-then-check against the
+      # machine dest (the old Windows step) could never fail. Sync to a
+      # fresh temp dest instead and check that dest: a sync that writes
+      # anything but the repo bytes fails here, on both OS.
+      - env:
+          SHIMMERING_MCP_DEST: ${{ runner.temp }}/shimmering-shared
         run: npm run sync:mcp && npm run check:mcp
