@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Shimmering</h1>
   <p><strong>Never-breaks launchers for moving AI tools: one stable command in front of every upstream — always on latest, instantly pinnable offline.</strong></p>
-  <p><code>muse</code> · <a href="https://github.com/nathwn12/hand"><code>hand</code></a> · <a href="https://github.com/dondai44423/donsetch"><code>donsetch</code></a> · <a href="https://github.com/morluto/rea"><code>rea</code></a></p>
+  <p><code>muse</code> · <a href="https://github.com/nathwn12/hand"><code>hand</code></a> · <a href="https://github.com/dondai44423/donsetch"><code>donsetch</code></a></p>
   <p>
     <a href="https://github.com/nathwn12/shimmering/actions/workflows/test.yml"><img src="https://github.com/nathwn12/shimmering/actions/workflows/test.yml/badge.svg" alt="CI tests" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
@@ -18,15 +18,9 @@ Upstreams drift, client configs diverge, registries go down at launch. Shimmerin
 | Registry down or install fails ⇒ MCP server dies | **Never-breaks fallback:** run the newest valid local install, say so on stderr |
 | Partial/corrupt install dead-ends forever | **Self-healing store:** installs are validated; corrupt dirs are skipped or reinstalled |
 | An update breaks your workflow | **Pin:** soft lock — pause the update check, run highest installed, no network |
-| What do I have, what is missing, what drifted? | **Doctor:** read-only detection across all four shims (`npm run doctor`) |
+| What do I have, what is missing, what drifted? | **Doctor:** read-only detection across all three shims (`npm run doctor`) |
 
 ## Quick Start
-
-**REA in one line** (no clone, newest upstream every run):
-
-```sh
-npx -y rea-shim@latest
-```
 
 **Clone, test, inspect** (offline suite; Muse compiles with Go):
 
@@ -52,9 +46,10 @@ opencode mcp list
 | [muse-shim](packages/muse-shim) | `muse`, `muse2` | Official Muse launcher chain | `muse --version` |
 | [hand-shim](packages/hand-shim) | `hand-shim.cjs` | [`hand`](https://github.com/nathwn12/hand) | `node hand-shim.cjs mcp` |
 | [donsetch-shim](packages/donsetch-shim) | `donsetch-shim.cjs` | [`donsetch`](https://github.com/dondai44423/donsetch) | `node donsetch-shim.cjs mcp --supervised` |
-| [rea-shim](packages/rea-shim) | `rea-shim` | [`rea`](https://github.com/morluto/rea) | `npx -y rea-shim@latest` |
 
 One package, one blast radius: each shim owns its directory and tests. This repo is the source of truth, never a runtime target — nothing is symlinked into a live install.
+
+REA launcher: canonical home is [`oc-collections`](https://github.com/nathwn12/oc-collections) — `npx -y rea-shim@latest` (pin: `rea-shim pin`).
 
 ### Muse
 
@@ -76,13 +71,9 @@ MCP stdio servers launched from OpenCode, resolving versions through the shared 
 - Versioned installs land in a per-package store: `%LOCALAPPDATA%\Programs\agent-mcp-latest\<package>\<version>` on Windows, `~/.local/share/agent-mcp-latest` elsewhere (override: `AGENT_MCP_LATEST_DIR`).
 - Installed copies live flat in `~/.config/opencode/_shared` — deployment is a copy, never a link.
 
-### REA
-
-One-line MCP launcher for [`rea`](https://github.com/morluto/rea): no upstream code, no install hook, no runtime dependency. Resolves `rea-agents@latest` with npx at launch; `--doctor` prints the exact child command (and the detected pin candidate) and exits 0 downloading nothing. Spawns through `ComSpec` on Windows so GUI clients that cannot resolve `npx.cmd` still start.
-
 ## Pin Mode
 
-Bare means latest. `pin` is a soft lock: pause the update checker, run the highest version already installed, no network. `bare` is the default: check the registry, install latest, run latest, every time. `@pin` is the legacy alias of `pin` — same dialect in all four shims.
+Bare means latest. `pin` is a soft lock: pause the update checker, run the highest version already installed, no network. `bare` is the default: check the registry, install latest, run latest, every time. `@pin` is the legacy alias of `pin` — same dialect in all three shims.
 
 | Invocation | Behaviour |
 | --- | --- |
@@ -90,8 +81,6 @@ Bare means latest. `pin` is a soft lock: pause the update checker, run the highe
 | `donsetch-shim mcp bare` | Bare, spelled out: same as above. |
 | `donsetch-shim mcp pin` / `@pin` | Pin: highest installed version. No network. |
 | `hand-shim mcp pin` / `@pin`, `hand-shim mcp bare` | Same pairing for `hand`. |
-| `rea-shim pin` / `@pin` | Newest cached `rea-agents`. No download. |
-| `rea-shim bare` | Resolve `rea-agents@latest` with npx every launch. |
 | `muse --version pin` / `@pin` / `bare` | Token stripped; pin runs the installed binary with auto-update disabled. |
 
 - **Exact tokens only:** `pin`, `bare`, `@pin` — case-sensitive. `--pin`, `x@pin`, `@PIN` pass through untouched.
@@ -119,7 +108,6 @@ The repository is not a runtime location. Copy source outward:
 | Muse | `%LOCALAPPDATA%\Programs\muse\muse.exe` and `%USERPROFILE%\.local\bin\muse2.exe` |
 | Hand | `%USERPROFILE%\.config\opencode\_shared\hand-shim.cjs` + its `hand-launch.cjs` entry |
 | Donsetch | `%USERPROFILE%\.config\opencode\_shared\donsetch-shim.cjs` + its `donsetch-launch.cjs` entry |
-| REA | Bun global `rea-shim`, from a tarball kept under `<artifacts-dir>/rea-shim/` |
 
 `sync:mcp` copies only the two shims and their `mcp-latest.cjs` helper; the `hand-launch.cjs` / `donsetch-launch.cjs` spawn wrappers are deployed-side entries in `_shared`, not source files, and sync leaves them untouched.
 
@@ -133,7 +121,6 @@ opencode mcp list    # confirm both servers connect
 Deploy target and store are configuration, not constants: `SHIMMERING_MCP_DEST` (or `sync-mcp --dest <dir>`) overrides the `_shared` destination, `AGENT_MCP_LATEST_DIR` overrides the version store, `AGENT_MCP_REGISTRY` overrides the npm registry.
 
 Muse: `npm run build:muse` (stripped, ~3.6 MB), test it, then copy to both destinations.
-REA: `npm pack --pack-destination <artifacts-dir>/rea-shim/rea-shim-<date>` in the package, then install the tarball with Bun globally — never pack into `%TEMP%`, never link the working tree (the global install pins the tarball path).
 
 ## Verify
 
@@ -154,7 +141,7 @@ REA: `npm pack --pack-destination <artifacts-dir>/rea-shim/rea-shim-<date>` in t
 
 Keep machine configuration, credentials, and build output out of git (`node_modules/`, `*.exe`, `.env*` are ignored).
 
-- **Upstreams:** [`hand`](https://github.com/nathwn12/hand) · [`donsetch`](https://github.com/dondai44423/donsetch) · [`rea`](https://github.com/morluto/rea)
+- **Upstreams:** [`hand`](https://github.com/nathwn12/hand) · [`donsetch`](https://github.com/dondai44423/donsetch)
 
 ## License
 
