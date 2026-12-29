@@ -110,10 +110,12 @@ function ensure(name, root, version) {
   return dest;
 }
 
-// `pin` (alias `@pin`) is a soft lock: no registry request, highest installed
-// version. `bare` is the default: resolve registry latest on every launch,
-// falling back to the newest installed version when the registry or the
-// install itself fails, so a network outage never takes the server down.
+// No mode token (the default) always resolves registry latest on every
+// launch, installing it if newer, falling back to the newest installed
+// version when the registry or the install itself fails. The `bare` token
+// freezes to what is currently installed: no registry check, no install.
+// `pin` (alias `@pin`) remains as a soft lock alias: highest installed
+// version, installing latest once on a cold store.
 function mode(argv) {
   let pinned = false;
   let bare = false;
@@ -126,7 +128,7 @@ function mode(argv) {
   if (pinned && bare) {
     throw Error(`${path.parse(process.argv[1] || '').name}: conflicting mode tokens: pin and bare`);
   }
-  return { pinned, args };
+  return { pinned: pinned || bare, bare, args };
 }
 
 function spawnChild(file, args) {
@@ -137,7 +139,7 @@ function spawnChild(file, args) {
 }
 
 module.exports = async function launch(name) {
-  const { pinned, args } = mode(process.argv.slice(2));
+  const { pinned, bare, args } = mode(process.argv.slice(2));
   const root = path.join(storeRoot(), name);
   if (!pinned) {
     let version;
@@ -163,11 +165,16 @@ module.exports = async function launch(name) {
     return spawnChild(entry(dir, name, version), args);
   }
   const cached = installed(root, name);
+  if (bare && !cached) {
+    throw Error(`${name}: bare mode needs an installed copy at ${path.join(root)}; nothing installed (no check, no install)`);
+  }
   const version = cached || await latest(name);
   const dir = ensure(name, root, version);
-  console.error(cached
-    ? `pinned: ${name}@${version} (update check skipped)`
-    : `pinned: ${name}@${version} (installed on first use; update check skipped)`);
+  console.error(bare
+    ? `bare: ${name}@${version} (installed; update check skipped)`
+    : cached
+      ? `pinned: ${name}@${version} (update check skipped)`
+      : `pinned: ${name}@${version} (installed on first use; update check skipped)`);
   return spawnChild(entry(dir, name, version), args);
 };
 

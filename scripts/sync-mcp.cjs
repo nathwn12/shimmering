@@ -17,6 +17,7 @@ const dest = destDir(process.argv.slice(2));
 const check = process.argv.includes('--check');
 const files = [
   'internal/mcp-latest.cjs',
+  'internal/hand-launch.cjs',
   'packages/donsetch-shim/donsetch-shim.cjs',
   'packages/hand-shim/hand-shim.cjs',
 ];

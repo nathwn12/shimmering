@@ -85,6 +85,7 @@ for (const [pkg, label] of [['hand-mcp', 'hand'], ['donsetch', 'donsetch']]) {
 }
 for (const [src, name] of [
   ['internal/mcp-latest.cjs', 'mcp-latest.cjs'],
+  ['internal/hand-launch.cjs', 'hand-launch.cjs'],
   ['packages/hand-shim/hand-shim.cjs', 'hand-shim.cjs'],
   ['packages/donsetch-shim/donsetch-shim.cjs', 'donsetch-shim.cjs'],
 ]) {
@@ -94,10 +95,10 @@ for (const [src, name] of [
   try { ok = want.equals(fs.readFileSync(got)); } catch { ok = false; }
   line(ok, 'deployed ' + name, ok ? got : 'drift or missing at ' + got + ' (npm run sync:mcp)');
 }
-// Launch wrappers live only in the deployed dest (not in this repo or its
-// sync list): report presence/syntax honestly instead of implying a sync
-// check covers them.
-for (const name of ['hand-launch.cjs', 'donsetch-launch.cjs']) {
+// donsetch-launch still lives only in the deployed dest (not in this repo
+// or its sync list): report presence/syntax honestly instead of implying a
+// sync check covers it. hand-launch.cjs is synced from the repo above.
+for (const name of ['donsetch-launch.cjs']) {
   const got = path.join(dest, name);
   const syntax = fs.existsSync(got) ? runText(process.execPath, ['--check', got]) : null;
   line(syntax !== null, 'deployed ' + name, syntax !== null

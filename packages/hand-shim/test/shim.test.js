@@ -130,15 +130,54 @@ test('repeated pin tokens are tolerated and every mode token is stripped', (t) =
   assert.match(result.stderr, RESOLVED('1.2.3'));
 });
 
-test('word bare checks the registry even when a version is already installed', (t) => {
+test('word bare freezes to the installed copy: no registry check, no install', (t) => {
   const { entry } = deploy(t);
   const root = store(t, ['1.2.3']);
   const result = run(t, entry, ['bare', '--flag', 'hello'], { root, fetchMode: 'meta' });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, JSON.stringify(['--flag', 'hello']) + '\n', 'bare is stripped');
-  assert.deepEqual(result.installs, [NAME + '@9.9.9']);
-  assert.match(result.stderr, BARE('9.9.9'));
-  assert.doesNotMatch(result.stderr, /pinned:/);
+  assert.deepEqual(result.installs, [], 'bare must not install');
+  assert.match(result.stderr, /bare: hand-mcp@1\.2\.3 \(installed; update check skipped\)/);
+  assert.doesNotMatch(result.stderr, /registry checked/);
+});
+
+test('bare with an empty store fails without check or install', (t) => {
+  const { entry } = deploy(t);
+  const root = temporary(t, 'shim-bare-empty-');
+  const result = run(t, entry, ['bare'], { root, fetchMode: 'meta' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /bare mode needs an installed copy/);
+  assert.deepEqual(result.installs, [], 'bare must not install on a cold store');
+});
+
+test('launcher forwards bare as bare only, in file form and node -e form', (t) => {
+  const { dir } = deploy(t);
+  const launch = path.join(dir, 'hand-launch.cjs');
+  fs.copyFileSync(path.join(REPO_DIR, 'internal', 'hand-launch.cjs'), launch);
+  const root = store(t, ['1.2.3']);
+  const fileRun = run(t, launch, ['bare'], { root });
+  assert.equal(fileRun.status, 0, fileRun.stderr);
+  assert.equal(fileRun.stdout, JSON.stringify([]) + '\n', 'no launcher self-path reaches the child');
+  assert.match(fileRun.stderr, /bare: hand-mcp@1\.2\.3 \(installed; update check skipped\)/);
+  const log = path.join(temporary(t, 'shim-log-'), 'installs.log');
+  const eRun = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(launch)})`, 'bare'], {
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: TIMEOUT_MS,
+    env: {
+      ...process.env,
+      AGENT_MCP_LATEST_DIR: root,
+      SHIM_TEST_NAME: NAME,
+      SHIM_TEST_LATEST_VERSION: '9.9.9',
+      SHIM_TEST_INSTALL_LOG: log,
+      SHIM_TEST_FETCH: 'throw',
+      NODE_OPTIONS: ['--require ' + OFFLINE, process.env.NODE_OPTIONS || ''].join(' ').trim(),
+    },
+  });
+  assert.equal(eRun.status, 0, eRun.stderr);
+  assert.equal(eRun.stdout, JSON.stringify([]) + '\n', 'node -e form forwards bare only');
+  assert.match(eRun.stderr, /bare: hand-mcp@1\.2\.3 \(installed; update check skipped\)/);
 });
 
 test('pin and bare together fail with a conflict error and run nothing', (t) => {
