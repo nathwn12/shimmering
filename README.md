@@ -1,6 +1,6 @@
 <div align="center">
   <h1>Shimmering</h1>
-  <p><strong>Never-breaks launchers for moving AI tools: one stable command in front of every upstream — always on latest, instantly pinnable offline.</strong></p>
+  <p><strong>Launchers for moving AI tools — one stable command per tool. Pin an installed version to skip update checks.</strong></p>
   <p><code>muse</code> · <a href="https://github.com/nathwn12/hand"><code>hand</code></a> · <a href="https://github.com/dondai44423/donsetch"><code>donsetch</code></a></p>
   <p>
     <a href="https://github.com/nathwn12/shimmering/actions/workflows/test.yml"><img src="https://github.com/nathwn12/shimmering/actions/workflows/test.yml/badge.svg" alt="CI tests" /></a>
@@ -10,34 +10,37 @@
   <p><a href="#quick-start">Quick Start</a> • <a href="#packages">Packages</a> • <a href="#pin-mode">Pin / Bare</a> • <a href="#never-breaks-fallback">Never-Breaks</a> • <a href="#deploy">Deploy</a> • <a href="#verify">Verify</a></p>
 </div>
 
-Upstreams drift, client configs diverge, registries go down at launch. Shimmering holds one small, reviewed launcher per tool, so a single edit changes the version every install follows — and when latest cannot be reached, the newest good local install runs anyway.
+Upstreams drift, client configs diverge, registries go down at launch. Muse can fall back to its official launcher. Hand and Donsetch can reuse a working local install when npm is unavailable.
 
 | Problem | Shimmering |
 | --- | --- |
-| Every client config pins its own copy; an update lands and configs disagree | **Bare = latest everywhere:** resolve, install, run newest on every launch |
+| Every client config pins its own copy; an update lands and configs disagree | **Hand and Donsetch:** check npm for the latest release on each bare launch |
 | Registry down or install fails ⇒ MCP server dies | **Never-breaks fallback:** run the newest valid local install, say so on stderr |
 | Partial/corrupt install dead-ends forever | **Self-healing store:** installs are validated; corrupt dirs are skipped or reinstalled |
-| An update breaks your workflow | **Pin:** soft lock — pause the update check, run highest installed, no network |
+| An update breaks your workflow | **Pin:** skip update checks for this launch when a working copy is installed |
 | What do I have, what is missing, what drifted? | **Doctor:** read-only detection across all three shims (`npm run doctor`) |
 
 ## Quick Start
 
-**Clone, test, inspect** (offline suite; Muse compiles with Go):
+Already have the Muse shim on Windows? Check the version, then skip the update check for one launch.
+
+```powershell
+muse --version
+muse --version pin
+```
+
+**Install the shim from source.** Start with the official Muse launcher installed, plus Git, Node.js, npm and Go.
 
 ```powershell
 git clone https://github.com/nathwn12/shimmering.git
 cd shimmering
+npm run build:muse
 npm test
-npm run doctor
 ```
 
-**Deploy the MCP shims** into OpenCode `_shared`:
+After the tests pass, copy `packages\muse-shim\dist\muse.exe` to both Muse paths in [Deploy](#deploy). Name the second copy `muse2.exe`. Keep the original `muse.cmd` in place. Run the version checks above.
 
-```powershell
-npm run sync:mcp
-npm run check:mcp
-opencode mcp list
-```
+For Hand and Donsetch, see [Deploy](#deploy).
 
 ## Packages
 
@@ -55,7 +58,7 @@ REA launcher: canonical home is [`oc-collections`](https://github.com/nathwn12/o
 
 Native Go shim that removes the `cmd.exe` + Node + PowerShell layers from startup without changing observable behaviour, and falls back to the untouched official chain whenever equivalence is not provable.
 
-```
+```powershell
 muse --version
 muse exec --provider echo hi
 ```
@@ -73,7 +76,7 @@ MCP stdio servers launched from OpenCode, resolving versions through the shared 
 
 ## Pin Mode
 
-Bare means latest. `pin` is a soft lock: pause the update checker, run the highest version already installed, no network. `bare` is the default: check the registry, install latest, run latest, every time. `@pin` is the legacy alias of `pin` — same dialect in all three shims.
+Hand and Donsetch check npm by default. With `pin`, they use the newest valid local copy. An empty store needs an online install first. Muse normally follows its official update schedule. With `pin`, it disables auto-update for that launch. All three accept `@pin` as an alias.
 
 | Invocation | Behaviour |
 | --- | --- |
@@ -86,18 +89,18 @@ Bare means latest. `pin` is a soft lock: pause the update checker, run the highe
 - **Exact tokens only:** `pin`, `bare`, `@pin` — case-sensitive. `--pin`, `x@pin`, `@PIN` pass through untouched.
 - **Stripped before the child:** upstream never sees a mode token. Repeats are fine (`pin pin`).
 - **Conflict is a hard error:** `pin` + `bare` ⇒ exit 1, `<prefix>: conflicting mode tokens: pin and bare` on stderr.
-- **Cold start works:** `pin` with an empty store installs once, then says so on stderr.
-- **Named on stderr:** `pinned: <pkg>@<version> (update check skipped)` / `bare: <pkg>@<version> (registry checked)`.
+- **Hand and Donsetch only:** `pin` with an empty store installs once, then says so on stderr.
+- **MCP diagnostics on stderr:** `pinned: <pkg>@<version> (update check skipped)` / `bare: <pkg>@<version> (registry checked)`.
 
 ## Never-Breaks Fallback
 
-Bare still checks the registry on every launch — but if it is unreachable, or installing the newest version fails, the shim falls back to the newest **valid** install already in the store instead of dying with the MCP server:
+For Hand and Donsetch, bare checks the registry on every launch — but if it is unreachable, or installing the newest version fails, the shim falls back to the newest **valid** install already in the store instead of dying with the MCP server:
 
 ```text
 bare: registry unavailable (...); using installed <pkg>@<version> (fallback)
 ```
 
-Corrupt or partial version directories never shadow a good older install: selection walks versions newest-first and uses the newest runnable one; a corrupt latest is reinstalled when that version is requested. Installs carry a timeout, so a hung registry cannot hang startup forever. Only bare + empty store + dead registry fails — with the registry error.
+Corrupt or partial version directories never shadow a good older install: selection walks versions newest-first and uses the newest runnable one; a corrupt latest is reinstalled when that version is requested. Installs carry a timeout, so a hung registry cannot hang startup forever. If no valid local copy exists and the shim cannot fetch or install one, startup fails.
 
 ## Deploy
 
