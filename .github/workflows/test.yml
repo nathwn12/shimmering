@@ -1,28 +1,22 @@
 name: test
 on: [push, pull_request]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-      # npm test = node --check internal/mcp-latest.cjs + workspace tests
-      # + go test, on BOTH OS (Ubuntu previously skipped the root check).
       - run: npm test
       - run: go -C packages/muse-shim vet ./...
-      # CI has no deployed _shared dest, so sync-then-check against the
-      # machine dest (the old Windows step) could never fail. Sync to a
-      # fresh temp dest instead and check that dest: a sync that writes
-      # anything but the repo bytes fails here, on both OS.
       - env:
           SHIMMERING_MCP_DEST: ${{ runner.temp }}/shimmering-shared
         run: npm run sync:mcp && npm run check:mcp
